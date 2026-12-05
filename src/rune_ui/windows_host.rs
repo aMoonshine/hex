@@ -289,9 +289,6 @@ pub(super) fn focused_application_known() -> bool {
 /// The current-user Run key and StartupApproved override are the source of
 /// truth, never `settings.json`.
 pub(super) fn launch_at_login() -> Option<Result<LoginItemStatus, String>> {
-    if crate::app_paths::portable::active() {
-        return None;
-    }
     Some(Ok(crate::windows::login_item::status()))
 }
 

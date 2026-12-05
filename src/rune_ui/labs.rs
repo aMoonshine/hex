@@ -712,7 +712,9 @@ fn rows(ui: &Ui) -> Vec<Row> {
     }
     rows.push(row(Feature::Appearance, Some(&PANEL)));
     rows.push(row(Feature::ClassicIndicator, Some(&WAVE)));
-    rows.push(row(Feature::RiseAndFallSounds, Some(&VOLUME)));
+    if !caps.windows_fork_settings() {
+        rows.push(row(Feature::RiseAndFallSounds, Some(&VOLUME)));
+    }
     // Every OS's dictation can read text from the focused window screenshot
     // locally and add it as context.
     rows.push(row(Feature::LocalOcr, Some(&BOOK)));
