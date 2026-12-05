@@ -234,7 +234,7 @@ pub(super) fn modal(ui: &Ui, cx: &Cx<Ui>, p: Paint) -> [El; 2] {
     let panel = modal_panel(
         p,
         "shortcut-mode-modal",
-        tr("Shortcut mode"),
+        super::shortcut_mode::label(ui),
         ModalWidth::Wide,
         vec![modal_scroll_body(p, "explainer-body", vec![options])],
         vec![

@@ -4,9 +4,9 @@
 //! state, because a modifier-only chord such as Ctrl+Win never reaches the
 //! window as a key event.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -147,6 +147,55 @@ impl Backend {
         }
         chord
     }
+
+    pub(super) fn shortcut_cancel_rect(&self, rect: [f32; 4]) {
+        if let Some(chords) = &self.chords {
+            chords.cancel.lock().unwrap_or_else(|e| e.into_inner()).rect = Some(rect);
+        }
+    }
+
+    pub(super) fn shortcut_cancel_focus(&self, focused: bool) {
+        if let Some(chords) = &self.chords {
+            chords
+                .cancel
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .focused = focused;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecorderCancel {
+    rect: Option<[f32; 4]>,
+    focused: bool,
+}
+
+fn cursor_hits_cancel([x, y, width, height]: [f32; 4]) -> bool {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
+
+    let mut point = POINT::default();
+    // SAFETY: the foreground HWND is valid only for this check, and both
+    // coordinate functions receive a writable POINT on the stack.
+    let dpi = unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null()
+            || GetCursorPos(&mut point) == 0
+            || ScreenToClient(window, &mut point) == 0
+        {
+            return false;
+        }
+        GetDpiForWindow(window)
+    };
+    if dpi == 0 {
+        return false;
+    }
+    let scale = dpi as f32 / 96.0;
+    let (left, top) = (point.x as f32 / scale, point.y as f32 / scale);
+    (x..x + width).contains(&left) && (y..y + height).contains(&top)
 }
 
 /// Samples the keyboard on its own thread while the window records a
@@ -156,6 +205,7 @@ struct ChordWatch {
     results: Receiver<Chord>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
+    cancel: Arc<Mutex<RecorderCancel>>,
 }
 
 impl ChordWatch {
@@ -164,6 +214,12 @@ impl ChordWatch {
         let (sender, results) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
+        let bind_escape = target == ShortcutTarget::Dictation;
+        let cancel = Arc::new(Mutex::new(RecorderCancel {
+            rect: None,
+            focused: bind_escape,
+        }));
+        let worker_cancel = Arc::clone(&cancel);
         let worker = std::thread::Builder::new()
             .name("hex-chord-capture".into())
             .spawn(move || {
@@ -187,7 +243,12 @@ impl ChordWatch {
                     if !crate::windows::input::app_is_foreground() {
                         continue;
                     }
-                    let chord = match capture.poll(target == ShortcutTarget::Dictation) {
+                    let cancel = *worker_cancel.lock().unwrap_or_else(|e| e.into_inner());
+                    let chord = match capture.poll(
+                        bind_escape,
+                        || cancel.rect.is_some_and(cursor_hits_cancel),
+                        cancel.focused,
+                    ) {
                         ChordPoll::Pending if capture.held() == shown => continue,
                         ChordPoll::Pending => {
                             shown = capture.held();
@@ -221,6 +282,7 @@ impl ChordWatch {
                 results,
                 stop,
                 worker: Some(worker),
+                cancel,
             }),
             Err(error) => {
                 crate::windows::input::set_capture_inhibited(false);

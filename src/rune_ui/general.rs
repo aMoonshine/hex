@@ -1429,27 +1429,26 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
     };
     let mut button = row()
         .key(s::hotkey_key(target))
-        .role("button")
-        .label(if cancel_by_click {
-            tr("Cancel")
-        } else {
-            s::face_label(face)
-        })
         .center_y()
         .padding(2.0)
         .mr(-3.0)
         .radius(p.k.radius.md)
+        .child(col().key("content").child(content));
+    if cancel_by_click {
+        return button.fill(c.bg_button_neutral);
+    }
+    button = button
+        .role("button")
+        .label(s::face_label(face))
         // While listening, keys reach the recorder rather than pressing it again.
         .focusable(!listening)
         .focus_ring(2.0, 0.0, c.border_focus)
-        .on_press(move |ui: &mut Ui| {
-            if cancel_by_click {
-                s::cancel_capture(ui);
-            } else {
-                s::begin_capture(ui, target);
+        .on_press_tx(move |ui: &mut Ui, tx| {
+            s::begin_capture(ui, target);
+            if s::records_escape(target) {
+                tx.focus_when_shown(s::CANCEL_HOTKEY_RECORDING, tx.focus_visible());
             }
-        })
-        .child(col().key("content").child(content));
+        });
     if listening {
         button = button.fill(c.bg_button_neutral);
     } else {

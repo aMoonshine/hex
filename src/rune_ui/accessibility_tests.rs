@@ -348,6 +348,41 @@ fn windows_general_reaches_sounds_without_opening_advanced() {
     assert!(rt.state.is_modal(Modal::SoundSets));
 }
 
+#[cfg(windows)]
+#[test]
+fn the_windows_hotkey_recorder_has_a_keyboard_operable_cancel_button() {
+    let mut rt = runtime("windows-settings");
+    let opener = settings::hotkey_key(ShortcutTarget::Dictation);
+    assert!(rt.accessibility_action(opener, Action::Click, None));
+    settle(&mut rt);
+    let cancel = node(&rt, settings::CANCEL_HOTKEY_RECORDING);
+    assert_eq!(cancel["role"], "button");
+    assert_eq!(name(&cancel), "Cancel");
+    assert_eq!(cancel["description"], "Hotkey");
+    assert!(matches!(
+        rt.state.capture,
+        settings::Capture::Listening { .. }
+    ));
+    let binding = rt.state.settings.dictation_hotkey.clone();
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.capture, settings::Capture::Idle);
+    assert_eq!(rt.state.settings.dictation_hotkey, binding);
+    let Service::Fixture(sent) = &rt.state.service else {
+        panic!("the fixture must record service requests");
+    };
+    assert!(matches!(
+        sent.as_slice(),
+        [
+            Request::CaptureShortcutFor(ShortcutTarget::Dictation),
+            Request::CancelShortcut
+        ]
+    ));
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn first_run_cancel_stops_the_download_and_opens_the_model_picker() {
