@@ -71,7 +71,14 @@ pub(super) fn view(p: Paint, s: &Onboard) -> Vec<El> {
             _ => slot(),
         });
     let top = top
-        .children(back(p, s))
+        .child(
+            row()
+                .key("model-actions")
+                .absolute(20.0, 8.0)
+                .gap(8.0)
+                .children(back(p, s))
+                .children(cancel_download(p, s)),
+        )
         .children(reopen(p, s))
         .children(skip(p, s))
         .children(corner_skip(p, s));
@@ -198,9 +205,20 @@ fn back(p: Paint, s: &Onboard) -> Option<El> {
             .on_press(live::back_to_models)
             .build_push(p.k)
             .key("back")
-            .absolute(20.0, 8.0)
             .transition(arrives())
     })
+}
+
+fn cancel_download(p: Paint, s: &Onboard) -> Option<El> {
+    (cfg!(target_os = "windows") && s.live.as_ref().is_some_and(|live| live.downloading)).then(
+        || {
+            Button::new(tr("Cancel"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(live::cancel_download)
+                .build_push(p.k)
+                .key("cancel-download")
+        },
+    )
 }
 
 /// The model step: the models found on this computer, Hex's recommended
