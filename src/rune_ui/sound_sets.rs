@@ -2,7 +2,7 @@
 //! at sits on top, and its left end turns the sounds off. Below it each set
 //! has its name, what it sounds like and a play button, and a check marks
 //! the chosen one; picking one is the setting, and plays it. Rise and fall
-//! is listed only with Labs › Rise and fall sounds on.
+//! is listed on Windows and when its Labs flag is enabled elsewhere.
 //!
 //! Any playback stops the one before it, and closing the sheet stops it.
 

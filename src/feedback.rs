@@ -1601,13 +1601,13 @@ mod tests {
     /// Rise and fall is listed and plays only with its lab on; a saved
     /// choice of it plays Classic meanwhile and is kept.
     #[test]
-    fn rise_and_fall_needs_its_lab() {
+    fn rise_and_fall_needs_its_lab_only_outside_windows() {
         for set in SoundSet::ALL {
             assert!(set.available(true), "{set:?}");
             assert_eq!(set.playing(true), set);
-            let off = set != SoundSet::RiseAndFall;
-            assert_eq!(set.available(false), off, "{set:?}");
-            let plays = if off { set } else { SoundSet::Classic };
+            let available = set != SoundSet::RiseAndFall || cfg!(target_os = "windows");
+            assert_eq!(set.available(false), available, "{set:?}");
+            let plays = if available { set } else { SoundSet::Classic };
             assert_eq!(set.playing(false), plays);
         }
     }

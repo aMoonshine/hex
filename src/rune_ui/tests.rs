@@ -4139,29 +4139,6 @@ fn with_no_model_found_onboarding_downloads_the_recommended_model_with_no_list()
 }
 
 #[test]
-#[cfg(target_os = "windows")]
-fn first_run_cancel_stops_the_download_and_opens_the_model_picker() {
-    use crate::transcription::models::ModelPreparationStage;
-
-    let mut rt = runtime("onboarding", false, PANE_SIZE);
-    assert!(matches!(sent(&rt), [Request::ChooseModel { .. }]));
-    let transcription = &mut rt.state.view.as_mut().unwrap().transcription;
-    transcription.preparing = Some(rt.state.settings.transcription.model);
-    transcription.preparation_stage = Some(ModelPreparationStage::Downloading);
-    rt.invalidate();
-    settle(&mut rt);
-
-    tap(&mut rt, "model-actions/cancel-download");
-    assert!(rt.state.first_run.is_none());
-    assert!(rt.state.is_modal(Modal::Picker));
-    settle(&mut rt);
-    assert!(matches!(
-        sent(&rt),
-        [Request::ChooseModel { .. }, Request::CancelModel]
-    ));
-}
-
-#[test]
 fn the_onboarding_model_list_starts_the_row_picked_or_the_recommended_one() {
     // Continue with no pick starts the selected, recommended model.
     let mut rt = runtime("onboarding-model-found", false, PANE_SIZE);

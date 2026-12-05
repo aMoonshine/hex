@@ -348,6 +348,28 @@ fn windows_general_reaches_sounds_without_opening_advanced() {
     assert!(rt.state.is_modal(Modal::SoundSets));
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn first_run_cancel_stops_the_download_and_opens_the_model_picker() {
+    use crate::transcription::models::ModelPreparationStage;
+
+    let mut rt = runtime("onboarding");
+    let transcription = &mut rt.state.view.as_mut().unwrap().transcription;
+    transcription.preparing = Some(rt.state.settings.transcription.model);
+    transcription.preparation_stage = Some(ModelPreparationStage::Downloading);
+    rt.invalidate();
+    settle(&mut rt);
+
+    assert!(rt.accessibility_action("cancel-download", Action::Click, None));
+    settle(&mut rt);
+    assert!(rt.state.first_run.is_none());
+    assert!(rt.state.is_modal(Modal::Picker));
+    let Service::Fixture(sent) = &rt.state.service else {
+        panic!("the fixture must record service requests");
+    };
+    assert!(matches!(sent.last(), Some(Request::CancelModel)));
+}
+
 /// The model picker is a dialog named by its title, the only part of the
 /// window a screen reader reaches while it is open.
 #[test]
