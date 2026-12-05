@@ -206,6 +206,10 @@ pub(crate) fn try_run() -> Option<color_eyre::eyre::Result<()>> {
         args: Args,
     }
     let cli = Cli::parse_from(std::iter::once(argv[0].clone()).chain(argv.into_iter().skip(3)));
+    #[cfg(windows)]
+    if let Err(error) = crate::app_paths::portable::initialize() {
+        return Some(Err(error));
+    }
     Some(run(&cli.args))
 }
 

@@ -22,6 +22,7 @@ type Free = unsafe extern "C" fn(Handle);
 const SAMPLE_RATE: c_int = 16_000;
 const CHUNK_SAMPLES: usize = 5_120;
 const NO_TEXT: Status = 7; // AUDIOCPP_ERR_NOT_AVAILABLE
+const MAX_TRANSCRIPT_WORDS: usize = 100_000;
 
 #[repr(C)]
 struct BackendConfig {
@@ -89,30 +90,24 @@ fn runtime_path() -> Option<PathBuf> {
 }
 
 pub(super) fn available() -> bool {
-    runtime().is_ok()
+    runtime_path().is_some_and(|path| path.is_file())
 }
 
 fn runtime() -> Result<&'static Api> {
     // Keep the library loaded across model switches. It owns the backend registry
     // and may otherwise leave process-wide native state pointing into the DLL.
-    static API: OnceLock<Result<Api, String>> = OnceLock::new();
-    API.get_or_init(|| {
-        let open = || {
-            let path =
-                runtime_path().ok_or_else(|| eyre!("could not locate the Hex executable"))?;
-            let api = Api::open(&path)?;
-            let abi = unsafe { (api.abi_version)() };
-            ensure!(
-                (0x000400..0x010000).contains(&abi),
-                "unsupported audio.cpp ABI {abi:#x}"
-            );
-            Ok(api)
-        };
-        let result: Result<Api> = open();
-        result.map_err(|error| format!("{error:#}"))
-    })
-    .as_ref()
-    .map_err(|error| eyre!("{error}"))
+    static API: OnceLock<Api> = OnceLock::new();
+    if let Some(api) = API.get() {
+        return Ok(api);
+    }
+    let path = runtime_path().ok_or_else(|| eyre!("could not locate the Hex executable"))?;
+    let api = Api::open(&path)?;
+    let abi = unsafe { (api.abi_version)() };
+    ensure!(
+        (0x000400..0x010000).contains(&abi),
+        "unsupported audio.cpp ABI {abi:#x}"
+    );
+    Ok(API.get_or_init(|| api))
 }
 
 impl Api {
@@ -139,6 +134,10 @@ impl Api {
     fn transcript(&self, result: Handle) -> Result<Transcript> {
         let text = self.text(result)?;
         let count = unsafe { (self.result_word_count)(result) };
+        ensure!(
+            count <= MAX_TRANSCRIPT_WORDS,
+            "audio.cpp returned an invalid word count ({count})"
+        );
         let mut words = Vec::with_capacity(count);
         for index in 0..count {
             let (mut text, mut start, mut end) = (null(), 0, 0);
@@ -338,7 +337,9 @@ impl Stream<'_> {
                 let event = OwnedHandle::new(event, api.event_free)?;
                 let result = unsafe { (api.event_as_result)(event.raw()) };
                 // The event is a complete hypothesis and may revise its final word.
-                self.partial.tentative = api.text(result)?;
+                if !result.is_null() {
+                    self.partial.tentative = api.text(result)?;
+                }
             }
         }
         Ok(())

@@ -39,10 +39,10 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 ];
 
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
-    ("Rise and fall sounds", "Звуки подъёма и спада"),
+    ("Rise and fall sounds", "Звуки «Восходящий и нисходящий»"),
     (
         "Add Rise and fall to Sounds: a rising start and a lower, falling stop",
-        "Добавляет «Подъём и спад» в Звуки: восходящий старт и более низкая нисходящая остановка",
+        "Добавляет набор «Восходящий и нисходящий» в раздел «Звуки». Начало звучит выше, завершение — ниже.",
     ),
     ("Rise and fall", "Восходящий и нисходящий"),
     (

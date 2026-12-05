@@ -4,7 +4,7 @@
 
 This Windows x64 fork extends the [Anomaly Hex](https://github.com/anomalyco/hex) desktop dictation app.
 
-- **GigaAM v4 Streaming** recognises Russian on your CPU as you speak. Hex uses voice activity detection and finalises the text when you stop.
+- **GigaAM v4 Streaming** recognises Russian in chunks on your CPU during dictation and finalises the text when you stop.
 - **A single key or a combination** can start dictation. Pick a free key such as `Ё` / backtick, a function key, Caps Lock, or a supported media key. You can also use a chord such as Ctrl+Space.
 - **One portable folder** contains Hex and its runtime. The app creates `Data/`, `Profile/`, and `Temp/` beside `hex.exe` on first launch. The portable copy has automatic updates off.
 
@@ -17,18 +17,18 @@ This Windows x64 fork extends the [Anomaly Hex](https://github.com/anomalyco/hex
 
 Choose **Rise and fall** under **General → Sounds**. Turn on **Launch at login** in General if you want this portable copy to start in the system tray when you sign in.
 
-The portable build is unsigned. Compare the ZIP's SHA-256 with the accompanying `.sha256` file before running it.
+The portable build is unsigned. Compare its SHA-256 with `Hex-v3.6.1-GigaAM-v4-Portable-win-x64.zip.sha256` before running it.
 
 ## По-русски
 
-Это Windows x64 форк [Anomaly Hex](https://github.com/anomalyco/hex) для голосового ввода. **GigaAM v4 Streaming** распознаёт русскую речь на процессоре по мере диктовки и использует детектор речи. Для запуска можно выбрать **одну свободную клавишу** или сочетание. Программа, данные, профиль и временные файлы лежат в одной переносимой папке. Автообновление отключено.
+Это Windows x64 форк [Anomaly Hex](https://github.com/anomalyco/hex) для голосового ввода. **GigaAM v4 Streaming** распознаёт русскую речь фрагментами на процессоре во время диктовки и завершает обработку текста после остановки. Для запуска можно выбрать **одну свободную клавишу** или сочетание. Программа, данные, профиль и временные файлы лежат в одной переносимой папке. Автообновление отключено.
 
 1. Скачайте ZIP из [Releases](https://github.com/aMoonshine/hex/releases/latest) и распакуйте в папку, доступную для записи.
 2. Запустите `Start-Hex.vbs`, `Start-Hex.cmd` или `hex.exe`. Оставьте рядом файл `portable.mode`.
 3. При первой настройке для русского языка Hex предложит **GigaAM v4 Streaming** и скачает около 271 МБ. Нажмите **Отмена**, чтобы остановить загрузку и открыть список моделей. Модель также можно поменять в разделе **Настройки → Основные**.
-4. Нажмите на текущую клавишу в строке **Горячая клавиша**, затем нажмите нужную клавишу или комбинацию. Например, `Ё`, F12, Caps Lock или Ctrl+Space. В режиме **Hold** говорите, пока клавиша нажата. В режиме **Tap** первое нажатие начинает диктовку, второе завершает. Когда одиночная клавиша срабатывает, Hex перехватывает её.
+4. Нажмите на текущую клавишу в строке **Горячая клавиша**, затем нажмите нужную клавишу или комбинацию. Например, `Ё`, F12, Caps Lock или Ctrl+Space. В режиме **Удерживать** говорите, пока клавиша нажата. В режиме **Нажать** первое нажатие начинает диктовку, второе завершает. Когда одиночная клавиша срабатывает, Hex перехватывает её.
 
-Набор **Восходящий и нисходящий** доступен в **Основные → Звуки**. Чтобы эта переносимая копия открывалась в системном трее при входе в Windows, включите **Запускать при входе**. Сборка без цифровой подписи. Контрольная сумма ZIP лежит рядом с архивом.
+Набор **Восходящий и нисходящий** доступен в **Основные → Звуки**. Чтобы эта переносимая копия открывалась в системном трее при входе в Windows, включите **Запускать при входе**. Сборка без цифровой подписи. Контрольная сумма лежит в файле `Hex-v3.6.1-GigaAM-v4-Portable-win-x64.zip.sha256`.
 
 ## License
 

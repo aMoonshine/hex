@@ -19,6 +19,7 @@ def archive_files(args):
         "Start-Hex.cmd": HERE / "Start-Hex.cmd",
         "Start-Hex.vbs": HERE / "Start-Hex.vbs",
         "README.md": REPO / "README.md",
+        "LICENSE": REPO / "LICENSE",
         "licenses/Hex-MIT.txt": REPO / "LICENSE",
     }
     for dll in args.dll:
