@@ -16,7 +16,7 @@ pub(crate) trait StreamFeed {
         None
     }
     /// Where the stream's text ends in the audio it heard, in milliseconds,
-    /// once it has finalized; `None` when the model gives no timing.
+    /// once it has finalized; `None` without a reliable end timestamp.
     fn text_end_ms(&self) -> Option<u64> {
         None
     }
@@ -705,6 +705,48 @@ pub(super) fn finish_stream(
 #[cfg(test)]
 mod tests {
     use super::check_closing_mark;
+
+    #[test]
+    fn gigaam_v4_needs_no_trailing_padding_or_closing_mark() {
+        use crate::transcription::{requires_closing_mark, trailing_silence_samples};
+        let model = Some(crate::transcription::models::TranscriptionModelId::GigaAmV4);
+        assert_eq!(trailing_silence_samples(model), 0);
+        assert_eq!(
+            check_closing_mark("Готово".into(), requires_closing_mark(model)),
+            Ok("Готово".into())
+        );
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "requires audio.cpp beside the test executable, HEX_GIGAAM_TEST_MODEL and HEX_GIGAAM_LONG_WAV"]
+    fn gigaam_v4_keeps_a_long_clip_with_lagging_emission_timestamps() {
+        use super::{PauseCap, StreamFeed, finish_stream};
+        use crate::transcription::{gigaam_v4, local_transcriber::read_wav_for_parakeet};
+        use std::{env, path::Path};
+
+        let weights = env::var_os("HEX_GIGAAM_TEST_MODEL").unwrap();
+        let wav = env::var_os("HEX_GIGAAM_LONG_WAV").unwrap();
+        let clip = read_wav_for_parakeet(Path::new(&wav)).unwrap();
+        assert!(clip.len() >= 35 * 16_000);
+        let mut model = gigaam_v4::Model::load(Path::new(&weights)).unwrap();
+        let cancel = transcribe_cpp::CancelToken::default();
+        let mut stream = model.stream(&cancel).unwrap();
+        {
+            let mut capped = PauseCap::new(&mut stream, 0);
+            let fed = clip.len() - 3_200;
+            for block in clip[..fed].chunks(2_560) {
+                capped.feed(block).unwrap();
+            }
+            assert!(!finish_stream(&mut capped, &clip, fed).unwrap().is_empty());
+            assert!(
+                capped.dropped > 0,
+                "the fixture must exercise pause capping"
+            );
+        }
+        assert_eq!(stream.text_start_ms(), None);
+        assert_eq!(stream.text_end_ms(), None);
+    }
 
     #[test]
     fn a_sentence_mark_ends_every_accepted_stream() {
