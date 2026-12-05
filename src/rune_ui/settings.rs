@@ -144,13 +144,12 @@ pub(super) fn advance_capture(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
 }
 
 /// Records a shortcut while capture listens; otherwise leaves keys alone.
-/// Where the host records chords itself, the window only takes Escape and
-/// keeps every other key out of the page.
+/// Where the host records chords itself, keep the keys out of the page.
 pub(super) fn on_key(ui: &mut Ui, event: &KeyEvent, _: &mut Tx) -> bool {
     let Capture::Listening { target, .. } = ui.capture else {
         return false;
     };
-    if event.key == Key::Escape {
+    if event.key == Key::Escape && !records_escape(target) {
         cancel_capture(ui);
         return true;
     }
@@ -163,6 +162,10 @@ pub(super) fn on_key(ui: &mut Ui, event: &KeyEvent, _: &mut Tx) -> bool {
         }
     }
     true
+}
+
+pub(super) fn records_escape(target: ShortcutTarget) -> bool {
+    cfg!(target_os = "windows") && target == ShortcutTarget::Dictation
 }
 
 /// Where the window records key events (Linux), a modifier pressed on its
@@ -1096,6 +1099,7 @@ pub(super) fn recorder_face(
     face: Face,
     live: bool,
     erasable: Option<ShortcutTarget>,
+    cancel_by_click: bool,
 ) -> El {
     // Labs › New settings window: keys in the other theme, as a saved
     // shortcut's are.
@@ -1129,8 +1133,7 @@ pub(super) fn recorder_face(
         Face::Listening(prompt) => {
             let dot = match prompt {
                 Prompt::Saving => status_dot(p.muted()),
-                _ if live => pulsing_dot(p.danger()),
-                _ => status_dot(p.danger()),
+                _ => pulsing_dot(p.danger()),
             };
             let prompt_el =
                 match prompt {
@@ -1177,6 +1180,12 @@ pub(super) fn recorder_face(
                     .label(tr("Turn off shortcut"))
                     .on_press(move |ui: &mut Ui| erase(ui, target))
             });
+            if cancel_by_click {
+                return face
+                    .child(spacer())
+                    .children(erase_key.map(|key| key.mr(KEY_GAP)))
+                    .child(label("cancel", tr("Cancel"), p.muted()));
+            }
             face.child(spacer())
                 .children(erase_key.map(|key| key.mr(KEY_GAP)))
                 .child(
@@ -1408,6 +1417,7 @@ mod erase_tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "windows"))]
     fn a_required_shortcut_ignores_plain_erase() {
         let mut ui = recording(ShortcutTarget::Dictation);
         let dictation = ui.settings.dictation_hotkey.clone();
@@ -1426,6 +1436,30 @@ mod erase_tests {
         ));
         assert!(!can_turn_off(ShortcutTarget::Dictation));
         assert!(!can_turn_off(ShortcutTarget::Cancel));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn the_dictation_recorder_saves_a_single_key_or_a_chord() {
+        for binding in [
+            erase(HotkeyModifiers::default()),
+            HotkeyBinding {
+                modifiers: HotkeyModifiers::default(),
+                key: Some(crate::app_settings::HotkeyKey::named("oem 3")),
+            },
+            HotkeyBinding {
+                modifiers: HotkeyModifiers {
+                    control: Some(ModifierSide::Either),
+                    ..Default::default()
+                },
+                key: Some(crate::app_settings::HotkeyKey::named("space")),
+            },
+        ] {
+            let mut ui = recording(ShortcutTarget::Dictation);
+            record(&mut ui, ShortcutTarget::Dictation, Ok(binding.clone()));
+            assert_eq!(ui.settings.dictation_hotkey, binding);
+            assert!(matches!(ui.capture, Capture::Saved { .. }));
+        }
     }
 
     #[test]
@@ -1495,7 +1529,7 @@ mod windows_special_keys_tests {
     use super::*;
 
     #[test]
-    fn recorder_accepts_caps_lock_without_the_special_keys_lab() {
+    fn recorder_accepts_single_dictation_keys_without_the_special_keys_lab() {
         let mut settings = AppSettings::default();
         assert!(!settings.labs.standalone_special_keys);
         for name in ["capslock", "insert", "home", "end", "pageup", "pagedown"] {
@@ -1503,14 +1537,9 @@ mod windows_special_keys_tests {
                 modifiers: Default::default(),
                 key: Some(HotkeyKey::named(name)),
             };
-            let expected = if name == "capslock" {
-                Ok(())
-            } else {
-                Err(tr("Add a modifier"))
-            };
             assert_eq!(
                 validate(&settings, ShortcutTarget::Dictation, &binding),
-                expected,
+                Ok(()),
                 "{name}"
             );
             settings.labs.standalone_special_keys = true;

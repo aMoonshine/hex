@@ -63,7 +63,7 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             &KEYBOARD,
             tr("Dictation shortcut"),
             ShortcutTarget::Dictation,
-            None,
+            cfg!(target_os = "windows").then(|| tr("Choose one key or a key combination")),
         ));
         rows.push(super::shortcut_mode::row(ui, p).into());
         if let Some(side) = picked_side(ui, ShortcutTarget::Dictation) {
@@ -1437,10 +1437,11 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
     );
     let unbound =
         matches!(face, Face::Shortcut { .. }) && s::binding(&ui.settings, target).is_none();
+    let cancel_by_click = listening && s::records_escape(target);
     let content = match face {
         Face::Listening(_) => {
             let erasable = (p.rows_v2 && s::can_turn_off(target)).then_some(target);
-            s::recorder_face(p, face, true, erasable).key("face")
+            s::recorder_face(p, face, true, erasable, cancel_by_click).key("face")
         }
         Face::Shortcut { saved } => {
             let keys = match s::binding(&ui.settings, target) {
@@ -1475,7 +1476,11 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
     let mut button = row()
         .key(s::hotkey_key(target))
         .role("button")
-        .label(s::face_label(face))
+        .label(if cancel_by_click {
+            tr("Cancel")
+        } else {
+            s::face_label(face)
+        })
         .center_y()
         .padding(2.0)
         // A key tray ends on the control rail; "Off" has no tray, so its
@@ -1485,7 +1490,13 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
         // While listening, keys reach the recorder rather than pressing it again.
         .focusable(!listening)
         .focus_ring(2.0, 0.0, c.border_focus)
-        .on_press(move |ui: &mut Ui| s::begin_capture(ui, target))
+        .on_press(move |ui: &mut Ui| {
+            if cancel_by_click {
+                s::cancel_capture(ui);
+            } else {
+                s::begin_capture(ui, target);
+            }
+        })
         .child(col().key("content").child(content));
     if listening {
         button = button.fill(page_v2::recording_fill(p));

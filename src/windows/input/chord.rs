@@ -12,10 +12,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
+use super::key_codes::CAPTURE_NAMED_KEYS;
 use super::modifiers::{LeftControl, altgr_only, note_left_control};
 use super::{
-    CAPTURE_NAMED_KEYS, HEX_INJECTED, MOUSE_KEYS, ModifierState, NUMPAD_DOWN, NUMPAD_ENTER,
-    VK_CAPITAL, WindowsHotkey, key_down, track_numpad,
+    HEX_INJECTED, MOUSE_KEYS, ModifierState, NUMPAD_DOWN, NUMPAD_ENTER, VK_CAPITAL, WindowsHotkey,
+    key_down, track_numpad,
 };
 use crate::app_settings::{HotkeyModifiers, ModifierSide};
 
@@ -117,8 +118,7 @@ pub(crate) enum ChordPoll {
 /// Records the next chord the user presses: modifiers plus a regular key
 /// complete immediately; a modifier-only chord completes when every
 /// accumulated modifier key is released, keeping the sides
-/// `HotkeyModifiers::recorded_sides` keeps (both Alts stay both); Escape
-/// cancels.
+/// `HotkeyModifiers::recorded_sides` keeps (both Alts stay both).
 #[derive(Default)]
 pub(crate) struct ChordCapture {
     mouse_armed: bool,
@@ -134,8 +134,8 @@ impl ChordCapture {
         self.mouse_armed
     }
 
-    pub fn poll(&mut self) -> ChordPoll {
-        if key_down(VK_ESCAPE) {
+    pub fn poll(&mut self, bind_escape: bool) -> ChordPoll {
+        if !bind_escape && key_down(VK_ESCAPE) {
             return ChordPoll::Cancelled;
         }
         if !self.mouse_armed {
@@ -146,7 +146,8 @@ impl ChordCapture {
         }
         let read = ModifierState::read(key_down);
         let altgr = altgr_only();
-        if let Some(key) = pressed_capture_key() {
+        let escape = (bind_escape && key_down(VK_ESCAPE)).then(|| "escape".into());
+        if let Some(key) = escape.or_else(pressed_capture_key) {
             // A key chord is what the keys say, AltGr's Ctrl counted: AltGr+Q
             // records as Ctrl+Alt+Q, never Alt+Q. The listener refuses that
             // chord on AltGr for a key that types a character (#1964), so it
@@ -253,8 +254,8 @@ fn unsupported_key_down() -> bool {
         match vk {
             // Modifiers (generic + left/right) and the Windows keys.
             0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C => continue,
-            // Escape cancels the recorder; lock and IME state keys are inert.
-            0x1B | 0x14 | 0x15..=0x1A | 0x90 => continue,
+            // Escape cancels the recorder. Caps Lock is read from the hook.
+            0x14..=0x1B => continue,
             _ => {}
         }
         if !key_down(vk) {
@@ -282,7 +283,8 @@ fn pressed_capture_key() -> Option<String> {
         NUMPAD_ENTER => return Some("num enter".into()),
         numpad => {
             if let Some((_, name)) = CAPTURE_NAMED_KEYS
-                .into_iter()
+                .iter()
+                .copied()
                 .find(|&(vk, _)| u32::from(vk) == numpad)
             {
                 return Some(name.into());
@@ -295,7 +297,8 @@ fn pressed_capture_key() -> Option<String> {
     // Caps Lock is the hook's to report: a press the hook did not keep
     // flipped the lock, and is not recorded.
     if let Some((_, name)) = CAPTURE_NAMED_KEYS
-        .into_iter()
+        .iter()
+        .copied()
         .find(|&(vk, _)| vk != VK_CAPITAL && key_down(vk))
     {
         return Some(name.to_string());

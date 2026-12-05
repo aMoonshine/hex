@@ -233,9 +233,11 @@ impl AppSettings {
                 "reset Menu, Pause, and Scroll Lock shortcuts: Labs › Special keys alone is off"
             );
         }
-        // Windows: a navigation key alone needs the toggle.
+        // Windows: other actions still need the toggle for a navigation key alone.
         if cfg!(target_os = "windows")
-            && self.reset_shortcuts(HotkeyBinding::is_lone_navigation_key)
+            && self.reset_shortcuts_where(|slot, binding| {
+                slot != HotkeySlot::Dictation && binding.is_lone_navigation_key()
+            })
         {
             tracing::info!(
                 "reset navigation-key shortcuts without a modifier: Labs › Special keys alone is off"
@@ -387,15 +389,10 @@ mod tests {
             assert_eq!(settings.dictation_hotkey, binding);
             crate::labs::Feature::StandaloneSpecialKeys.set(&mut settings, false);
             settings.repair_special_keys();
+            assert_eq!(settings.dictation_hotkey, binding, "{name}");
             if cfg!(target_os = "windows") && name != "capslock" {
-                assert_eq!(
-                    settings.dictation_hotkey,
-                    HotkeyBinding::default(),
-                    "{name}"
-                );
                 assert_eq!(settings.raw_dictation_hotkey, None, "{name}");
             } else {
-                assert_eq!(settings.dictation_hotkey, binding, "{name}");
                 assert_eq!(settings.raw_dictation_hotkey, Some(binding), "{name}");
             }
         }
@@ -403,7 +400,7 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn caps_lock_survives_save_and_load_with_the_special_keys_lab_off() {
+    fn single_dictation_keys_survive_save_and_load_with_the_special_keys_lab_off() {
         let sequence = crate::app_settings::SETTINGS_TEMP_SEQUENCE
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
@@ -412,7 +409,9 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
-        for name in ["capslock", "insert", "home", "end", "pageup", "pagedown"] {
+        for name in [
+            "capslock", "insert", "home", "end", "pageup", "pagedown", "d", "oem 3",
+        ] {
             let binding = HotkeyBinding {
                 modifiers: Default::default(),
                 key: Some(HotkeyKey::named(name)),
@@ -424,11 +423,7 @@ mod tests {
             settings.write_to(&path).unwrap();
             let loaded = AppSettings::load_from(&path).unwrap();
             assert!(!loaded.labs.standalone_special_keys);
-            if name == "capslock" {
-                assert_eq!(loaded.dictation_hotkey, binding);
-            } else {
-                assert_eq!(loaded.dictation_hotkey, HotkeyBinding::default(), "{name}");
-            }
+            assert_eq!(loaded.dictation_hotkey, binding, "{name}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
