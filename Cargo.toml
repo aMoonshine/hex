@@ -192,6 +192,7 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 
 [target.'cfg(target_os = "windows")'.dependencies]
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
+libloading = "0.8.9"
 # The Schannel connector `net::tls12` builds; the same crate and version ureq
 # already uses for TLS, so nothing new is compiled.
 native-tls = { version = "0.2.18", default-features = false }

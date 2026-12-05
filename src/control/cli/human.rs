@@ -342,6 +342,7 @@ pub(super) fn human_status(report: &StatusReport) -> String {
                 ),
                 crate::labs::k_quants_need_cpu(),
             ),
+            FallbackReason::RuntimeMissing => "the audio.cpp runtime is unavailable",
         };
         model_line.push_str(&format!(
             "; using {} ({}) because {reason}",
