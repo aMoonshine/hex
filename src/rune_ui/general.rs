@@ -44,6 +44,14 @@ pub(super) use self::shortcuts::shortcut_rows;
 // ---------------------------------------------------------------------------
 // The basics
 
+pub(super) fn dictation_hotkey_label(ui: &Ui) -> &'static str {
+    if ui.platform.caps.windows_fork_settings() {
+        tr("Hotkey")
+    } else {
+        tr("Shortcut")
+    }
+}
+
 pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
     let model = transcription_models::definition(ui.settings.transcription.model);
     let mut rows = Vec::<CardRow>::new();
@@ -53,9 +61,12 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             p,
             "dictation-shortcut",
             &KEYBOARD,
-            tr("Shortcut"),
+            dictation_hotkey_label(ui),
             ShortcutTarget::Dictation,
-            cfg!(target_os = "windows").then(|| tr("Choose one key or a key combination")),
+            ui.platform
+                .caps
+                .windows_fork_settings()
+                .then(|| tr("Choose one key or a key combination")),
         ));
         rows.push(super::shortcut_mode::row(ui, p).into());
         // Toggle has a cancel shortcut; Hold has none.
@@ -226,8 +237,42 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
     rows.extend(microphone_rows(ui, p, layer));
     let (_, row) = microphone_release_row(ui, p);
     rows.push(row);
+    if ui.platform.caps.windows_fork_settings() {
+        rows.push(sounds_row(&ui.settings, p));
+    }
     rows.extend(launch_at_login_rows(ui, p));
     (!rows.is_empty()).then(|| card(p, "basics", rows))
+}
+
+fn sounds_row(settings: &crate::app_settings::AppSettings, p: Paint) -> CardRow {
+    let sounds = if settings.sound_effects {
+        format!(
+            "{} · {:.0}%",
+            tr(settings
+                .sound_theme
+                .playing(crate::labs::Feature::RiseAndFallSounds.on(settings))
+                .name()),
+            s::sound_volume(settings) * 100.0
+        )
+    } else {
+        tr("Off").to_owned()
+    };
+    icon_row(
+        p,
+        "sound-set",
+        &VOLUME,
+        tr("Sounds"),
+        None,
+        value_button(
+            p,
+            "sound-set-control",
+            tr("Sounds"),
+            &sounds,
+            &rune_theme_opencode::icons::CHEVRON_RIGHT,
+            super::sound_sets::open,
+        ),
+    )
+    .into()
 }
 
 /// The selected speech model's download, while it is not installed, so
@@ -989,36 +1034,9 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
             .into(),
         );
     }
-    let sounds = if settings.sound_effects {
-        format!(
-            "{} · {:.0}%",
-            tr(settings
-                .sound_theme
-                .playing(crate::labs::Feature::RiseAndFallSounds.on(settings))
-                .name()),
-            s::sound_volume(settings) * 100.0
-        )
-    } else {
-        tr("Off").to_owned()
-    };
-    rows.push(
-        icon_row(
-            p,
-            "sound-set",
-            &VOLUME,
-            tr("Sounds"),
-            None,
-            value_button(
-                p,
-                "sound-set-control",
-                tr("Sounds"),
-                &sounds,
-                &rune_theme_opencode::icons::CHEVRON_RIGHT,
-                super::sound_sets::open,
-            ),
-        )
-        .into(),
-    );
+    if !ui.platform.caps.windows_fork_settings() {
+        rows.push(sounds_row(settings, p));
+    }
     let languages = crate::desktop::i18n::language_menu_order();
     rows.push(pick_row(
         ui,

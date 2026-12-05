@@ -621,9 +621,9 @@ impl SoundSet {
     ];
 
     /// Whether the sound picker lists it and dictation plays it: every set
-    /// but Rise and fall, which needs Labs › Rise and fall sounds.
+    /// but Rise and fall, which needs its Labs flag outside Windows.
     pub fn available(self, rise_and_fall: bool) -> bool {
-        self != Self::RiseAndFall || rise_and_fall
+        self != Self::RiseAndFall || cfg!(target_os = "windows") || rise_and_fall
     }
 
     /// The set that plays for a saved choice: Classic while the saved set

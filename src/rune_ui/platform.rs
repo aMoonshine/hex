@@ -89,6 +89,10 @@ pub(super) struct Capabilities {
 }
 
 impl Capabilities {
+    pub(super) fn windows_fork_settings(self) -> bool {
+        cfg!(target_os = "windows") && self.os == Os::Windows
+    }
+
     pub(super) const LINUX: Self = Self {
         os: Os::Linux,
         meetings: true,

@@ -684,7 +684,9 @@ fn rows(ui: &Ui) -> Vec<Row> {
     }
     rows.push(row(Feature::Appearance, Some(&PANEL)));
     rows.push(row(Feature::ClassicIndicator, Some(&WAVE)));
-    rows.push(row(Feature::RiseAndFallSounds, Some(&VOLUME)));
+    if !caps.windows_fork_settings() {
+        rows.push(row(Feature::RiseAndFallSounds, Some(&VOLUME)));
+    }
     if caps.meetings {
         rows.push(row(Feature::MeetingShortcut, Some(&KEYBOARD)));
         rows.push(row(Feature::MeetingAudioSource, None));

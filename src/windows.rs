@@ -48,6 +48,9 @@ const DEFAULT_LANGUAGE: &str = "en";
     after_help = "Run `hex <command> --help` for details, or `hex settings list` for every setting."
 )]
 struct Cli {
+    /// Start the desktop app in the tray.
+    #[arg(long, hide = true)]
+    hidden: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -152,8 +155,9 @@ pub(crate) fn restrict_dll_search() -> std::io::Result<()> {
 pub fn run(shutdown: &'static AtomicBool) -> Result<()> {
     color_eyre::install()?;
     // Parse first so `--version` and `--help` exit without creating app data.
-    let command = Cli::parse().command.unwrap_or(Command::App {
-        hidden: false,
+    let cli = Cli::parse();
+    let command = cli.command.unwrap_or(Command::App {
+        hidden: cli.hidden,
         rune_args: Vec::new(),
     });
     // Control and read commands talk to the running Hex or read files: no
@@ -587,6 +591,18 @@ fn fail_capture(events: &EventLog, device: &str, error: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_portable_login_command_can_start_hidden_without_a_subcommand() {
+        let cli = Cli::try_parse_from(["hex", "--hidden"]).unwrap();
+        assert!(cli.hidden);
+        assert!(cli.command.is_none());
+        let cli = Cli::try_parse_from(["hex", "app", "--hidden"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::App { hidden: true, .. })
+        ));
+    }
 
     #[test]
     fn the_cli_prints_completion_scripts() {

@@ -469,6 +469,18 @@ mod tests {
     use super::{language_from_env, primary_subtag};
 
     #[test]
+    fn russian_windows_settings_use_the_hotkey_and_sound_names() {
+        let table = super::russian::table();
+        assert_eq!(table["Hotkey"], "Горячая клавиша");
+        assert_eq!(table["Hotkey mode"], "Режим клавиши");
+        assert_eq!(
+            table["Choose one key or a key combination"],
+            "Выберите одну клавишу или сочетание"
+        );
+        assert_eq!(table["Rise and fall"], "Восходящий и нисходящий");
+    }
+
+    #[test]
     fn system_language_tags_choose_their_interface_column() {
         use super::{
             ENGLISH, LANGUAGE_CHOICES, PORTUGUESE_COLUMN, column_for_code, column_for_language_tag,

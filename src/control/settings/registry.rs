@@ -125,7 +125,7 @@ pub(super) const KEYS: &[Key] = &[
             "analog",
             "thock",
         ]),
-        "Which sounds play; classic (Classic keys) is the default, signature selects Kalimba, rise_and_fall plays only with labs.rise_and_fall_sounds on",
+        "Which sounds play; classic (Classic keys) is the default, signature selects Kalimba, rise_and_fall is available on Windows or with labs.rise_and_fall_sounds on",
     ),
     optional(
         "microphone",
@@ -701,7 +701,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.rise_and_fall_sounds",
         Kind::Bool,
-        "Labs: list Rise and fall in Sounds and play it when chosen (a rising start and a lower, falling stop); off, a saved rise_and_fall plays classic",
+        "Labs: enable Rise and fall outside Windows; off, a saved rise_and_fall plays classic on those platforms",
     ),
     key(
         "labs.skip_pauses",

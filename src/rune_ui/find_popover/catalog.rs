@@ -25,14 +25,14 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
             g,
             "dictation-shortcut",
             false,
-            tr("Shortcut"),
+            crate::rune_ui::general::dictation_hotkey_label(ui),
             tr("The keys you press to dictate"),
         );
         add(
             g,
             "shortcut-mode",
             false,
-            tr("Shortcut mode"),
+            crate::rune_ui::shortcut_mode::label(ui),
             tr("How the dictation shortcut starts and stops recording"),
         );
         if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle
@@ -195,11 +195,12 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
     if caps.dock_icon {
         add(g, "dock-icon", true, tr("Show Dock icon"), "");
     }
-    add(g, "sound-set", true, tr("Sound volume"), "");
+    let sounds_in_advanced = !caps.windows_fork_settings();
+    add(g, "sound-set", sounds_in_advanced, tr("Sound volume"), "");
     add(
         g,
         "sound-set",
-        true,
+        sounds_in_advanced,
         tr("Sounds"),
         tr("Preview the tones Hex plays when you dictate."),
     );

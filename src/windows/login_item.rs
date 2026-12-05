@@ -10,16 +10,25 @@ const VALUE_NAME: &str = "Hex";
 
 /// Return the Windows-owned startup registration state.
 pub fn is_enabled() -> Result<bool> {
-    if crate::app_paths::portable::active() {
-        return Ok(false);
-    }
     let current_user = RegKey::predef(HKEY_CURRENT_USER);
-    let key = match current_user.open_subkey_with_flags(RUN_KEY, KEY_READ) {
+    let portable = crate::app_paths::portable::active()
+        .then(current_executable)
+        .transpose()?;
+    let name = portable.as_deref().map(portable_value_name);
+    registration_exists(
+        &current_user,
+        RUN_KEY,
+        name.as_deref().unwrap_or(VALUE_NAME),
+    )
+}
+
+fn registration_exists(root: &RegKey, run_key: &str, name: &str) -> Result<bool> {
+    let key = match root.open_subkey_with_flags(run_key, KEY_READ) {
         Ok(key) => key,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error).wrap_err("could not read Windows startup applications"),
     };
-    match key.get_value::<String, _>(VALUE_NAME) {
+    match key.get_value::<String, _>(name) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error).wrap_err("could not read the Hex startup registration"),
@@ -28,36 +37,80 @@ pub fn is_enabled() -> Result<bool> {
 
 /// Register or unregister the current executable for the current Windows user.
 pub fn set_enabled(enabled: bool) -> Result<()> {
-    color_eyre::eyre::ensure!(
-        !crate::app_paths::portable::active(),
-        "Windows startup registration is disabled in portable mode"
-    );
-    if enabled {
-        let executable = std::env::current_exe().wrap_err("could not locate the Hex executable")?;
-        write_startup_command(&executable, "could not register Hex to launch at login")?;
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    if crate::app_paths::portable::active() {
+        set_portable_enabled(&current_user, RUN_KEY, &current_executable()?, enabled)
+    } else if enabled {
+        write_startup_command(
+            &current_executable()?,
+            "could not register Hex to launch at login",
+        )
     } else {
-        let current_user = RegKey::predef(HKEY_CURRENT_USER);
-        let key = match current_user.open_subkey_with_flags(RUN_KEY, KEY_WRITE) {
-            Ok(key) => key,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => {
-                return Err(error).wrap_err("could not open Windows startup applications");
-            }
-        };
-        if let Err(error) = key.delete_value(VALUE_NAME)
-            && error.kind() != ErrorKind::NotFound
-        {
-            return Err(error).wrap_err("could not unregister Hex from Windows startup");
-        }
+        delete_registration(&current_user, RUN_KEY, VALUE_NAME)
+    }
+}
+
+fn current_executable() -> Result<std::path::PathBuf> {
+    std::env::current_exe().wrap_err("could not locate the Hex executable")
+}
+
+fn delete_registration(root: &RegKey, run_key: &str, name: &str) -> Result<()> {
+    let key = match root.open_subkey_with_flags(run_key, KEY_WRITE) {
+        Ok(key) => key,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).wrap_err("could not open Windows startup applications"),
+    };
+    if let Err(error) = key.delete_value(name)
+        && error.kind() != ErrorKind::NotFound
+    {
+        return Err(error).wrap_err("could not unregister Hex from Windows startup");
     }
     Ok(())
+}
+
+fn set_portable_enabled(
+    root: &RegKey,
+    run_key: &str,
+    executable: &Path,
+    enabled: bool,
+) -> Result<()> {
+    let name = portable_value_name(executable);
+    if !enabled {
+        return delete_registration(root, run_key, &name);
+    }
+    let (key, _) = root
+        .create_subkey(run_key)
+        .wrap_err("could not open Windows startup applications")?;
+    key.set_value(name, &portable_command(executable))
+        .wrap_err("could not register portable Hex to launch at login")
+}
+
+// Each portable location owns one value alongside the installed app and other copies.
+fn portable_value_name(executable: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let path = executable.to_string_lossy().to_lowercase();
+    let digest = Sha256::digest(path.as_bytes());
+    let hash: String = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("Hex Portable {hash}")
+}
+
+fn portable_command(executable: &Path) -> String {
+    let launcher = executable.with_file_name("Start-Hex.vbs");
+    if launcher.is_file() {
+        format!(r#"wscript.exe "{}" --hidden"#, launcher.display())
+    } else {
+        format!(r#""{}" --hidden"#, executable.display())
+    }
 }
 
 /// Rewrite an existing startup registration to a new executable, e.g.
 /// after a self-update activates a new version directory. Does nothing
 /// when launch at login is disabled.
 pub fn repoint(executable: &Path) -> Result<()> {
-    if !is_enabled()? {
+    if crate::app_paths::portable::active() || !is_enabled()? {
         return Ok(());
     }
     write_startup_command(executable, "could not repoint the Hex startup registration")
@@ -148,6 +201,58 @@ fn startup_command(executable: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_login_registration_belongs_to_one_copy() -> Result<()> {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let id = format!(
+            "{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        );
+        let folder = std::env::temp_dir().join(format!("portable hex {id}"));
+        std::fs::create_dir(&folder)?;
+        let executable = folder.join("hex.exe");
+        let script = folder.join("Start-Hex.vbs");
+        let other = portable_value_name(&folder.join(r"other\hex.exe"));
+        let name = portable_value_name(&executable);
+        assert_ne!(name, other);
+
+        let user = RegKey::predef(HKEY_CURRENT_USER);
+        let run_key = format!(r"Software\HexStartupTest-{id}");
+        let result = (|| {
+            assert!(!registration_exists(&user, &run_key, &name)?);
+            let (key, _) = user.create_subkey(&run_key)?;
+            key.set_value(VALUE_NAME, &"installed Hex")?;
+            key.set_value(&other, &"other copy")?;
+            set_portable_enabled(&user, &run_key, &executable, true)?;
+            assert!(registration_exists(&user, &run_key, &name)?);
+            assert_eq!(
+                key.get_value::<String, _>(&name)?,
+                format!(r#""{}" --hidden"#, executable.display())
+            );
+
+            std::fs::write(&script, "")?;
+            set_portable_enabled(&user, &run_key, &executable, true)?;
+            assert_eq!(
+                key.get_value::<String, _>(&name)?,
+                format!(r#"wscript.exe "{}" --hidden"#, script.display())
+            );
+            std::fs::remove_file(script)?;
+            assert!(registration_exists(&user, &run_key, &name)?);
+
+            set_portable_enabled(&user, &run_key, &executable, false)?;
+            set_portable_enabled(&user, &run_key, &executable, false)?;
+            assert!(!registration_exists(&user, &run_key, &name)?);
+            assert_eq!(key.get_value::<String, _>(VALUE_NAME)?, "installed Hex");
+            assert_eq!(key.get_value::<String, _>(&other)?, "other copy");
+            Ok(())
+        })();
+        user.delete_subkey(&run_key)?;
+        std::fs::remove_dir(&folder)?;
+        result
+    }
 
     #[test]
     fn startup_command_quotes_paths_with_spaces() {

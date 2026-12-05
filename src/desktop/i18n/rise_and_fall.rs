@@ -44,7 +44,7 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
         "Add Rise and fall to Sounds: a rising start and a lower, falling stop",
         "Добавляет «Подъём и спад» в Звуки: восходящий старт и более низкая нисходящая остановка",
     ),
-    ("Rise and fall", "Подъём и спад"),
+    ("Rise and fall", "Восходящий и нисходящий"),
     (
         "A rising start and a lower, falling stop",
         "Восходящий старт и более низкая нисходящая остановка",

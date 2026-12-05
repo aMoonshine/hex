@@ -120,18 +120,26 @@ pub(super) fn pick(ui: &mut Ui, trigger: Trigger) {
     }
 }
 
+pub(super) fn label(ui: &Ui) -> &'static str {
+    if ui.platform.caps.windows_fork_settings() {
+        tr("Hotkey mode")
+    } else {
+        tr("Shortcut mode")
+    }
+}
+
 /// General's row, under the shortcut: the choice, opening the modal.
 pub(super) fn row(ui: &Ui, p: Paint) -> El {
     copy_row(
         p,
         "shortcut-mode",
         Some(&HAND),
-        tr("Shortcut mode"),
+        label(ui),
         None,
         value_button(
             p,
             "shortcut-mode-control",
-            tr("Shortcut mode"),
+            label(ui),
             Trigger::of(&ui.settings).name(),
             &rune_theme_opencode::icons::CHEVRON_RIGHT,
             explainer::open,

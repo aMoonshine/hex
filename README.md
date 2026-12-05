@@ -13,9 +13,9 @@ This Windows x64 fork extends the [Anomaly Hex](https://github.com/anomalyco/hex
 1. Download the `Portable-win-x64.zip` asset from [Releases](https://github.com/aMoonshine/hex/releases/latest) and extract it to a writable folder.
 2. Run `Start-Hex.vbs`, `Start-Hex.cmd`, or `hex.exe`. Keep `portable.mode` next to the executable.
 3. First-run setup recommends **GigaAM v4 Streaming** for Russian and downloads its roughly 271 MB model. Click **Cancel** during setup to stop the download and open the model picker. You can also change the model under **Settings → General**.
-4. Click the current key under **Shortcut**, then press one key or the combination you want. Choose **Hold** to speak while the key is held or **Tap** to start and stop with separate presses. Hex consumes the assigned single key when it triggers. Choose one you can spare while Hex is listening.
+4. Click the current key under **Hotkey**, then press one key or the combination you want. Choose **Hold** to speak while the key is held or **Tap** to start and stop with separate presses. Hex consumes the assigned single key when it triggers. Choose one you can spare while Hex is listening.
 
-**Rise and fall** is included from upstream. Enable it in **Labs → Rise and fall sounds**, then select it under **General → Sounds**.
+Choose **Rise and fall** under **General → Sounds**. Turn on **Launch at login** in General if you want this portable copy to start in the system tray when you sign in.
 
 The portable build is unsigned. Compare the ZIP's SHA-256 with the accompanying `.sha256` file before running it.
 
@@ -26,9 +26,9 @@ The portable build is unsigned. Compare the ZIP's SHA-256 with the accompanying 
 1. Скачайте ZIP из [Releases](https://github.com/aMoonshine/hex/releases/latest) и распакуйте в папку, доступную для записи.
 2. Запустите `Start-Hex.vbs`, `Start-Hex.cmd` или `hex.exe`. Оставьте рядом файл `portable.mode`.
 3. При первой настройке для русского языка Hex предложит **GigaAM v4 Streaming** и скачает около 271 МБ. Нажмите **Отмена**, чтобы остановить загрузку и открыть список моделей. Модель также можно поменять в разделе **Настройки → Основные**.
-4. Нажмите на текущую клавишу в строке **Сочетание клавиш**, затем нажмите нужную клавишу или комбинацию. Например, `Ё`, F12, Caps Lock или Ctrl+Space. В режиме **Hold** говорите, пока клавиша нажата. В режиме **Tap** первое нажатие начинает диктовку, второе завершает. Когда одиночная клавиша срабатывает, Hex перехватывает её.
+4. Нажмите на текущую клавишу в строке **Горячая клавиша**, затем нажмите нужную клавишу или комбинацию. Например, `Ё`, F12, Caps Lock или Ctrl+Space. В режиме **Hold** говорите, пока клавиша нажата. В режиме **Tap** первое нажатие начинает диктовку, второе завершает. Когда одиночная клавиша срабатывает, Hex перехватывает её.
 
-Звуки **Rise and fall** можно включить в **Labs**, а затем выбрать в разделе **Звуки**. Сборка без цифровой подписи. Контрольная сумма ZIP лежит рядом с архивом.
+Набор **Восходящий и нисходящий** доступен в **Основные → Звуки**. Чтобы эта переносимая копия открывалась в системном трее при входе в Windows, включите **Запускать при входе**. Сборка без цифровой подписи. Контрольная сумма ZIP лежит рядом с архивом.
 
 ## License
 

@@ -304,27 +304,31 @@ fn the_sounds_sheet_names_its_slider_and_play_buttons() {
         .iter()
         .filter(|(path, node)| path.contains("set-") && node["key"] == "play")
         .collect();
-    // Every set but Rise and fall, which waits for its lab.
-    assert_eq!(plays.len(), crate::feedback::SoundSet::ALL.len() - 1);
-    assert!(
-        !plays
+    let has_rise_and_fall = cfg!(target_os = "windows");
+    assert_eq!(
+        plays.len(),
+        crate::feedback::SoundSet::ALL.len() - usize::from(!has_rise_and_fall)
+    );
+    assert_eq!(
+        plays
             .iter()
-            .any(|(path, _)| path.contains("set-riseandfall"))
+            .any(|(path, _)| path.contains("set-riseandfall")),
+        has_rise_and_fall
     );
     assert!(plays.iter().all(|(_, node)| name(node) == "Play"));
 }
 
-/// Labs › Rise and fall sounds lists Rise and fall in the Sounds sheet. A
-/// saved Rise and fall with the lab off checks Classic keys, which plays,
-/// and stays saved.
 #[test]
-fn the_sounds_sheet_lists_rise_and_fall_with_its_lab() {
+fn the_sounds_sheet_lists_rise_and_fall_without_labs_on_windows() {
     use crate::feedback::SoundSet;
+    let windows = cfg!(target_os = "windows");
     let mut rt = runtime("sound-sets");
     rt.state.settings.sound_theme = SoundSet::RiseAndFall;
+    rt.state.settings.labs.rise_and_fall_sounds = false;
     settle(&mut rt);
-    assert!(rt.find("set-riseandfall").is_none());
-    assert!(rt.find("set-classic/check/mark").is_some());
+    assert_eq!(rt.find("set-riseandfall").is_some(), windows);
+    assert_eq!(rt.find("set-riseandfall/check/mark").is_some(), windows);
+    assert_eq!(rt.find("set-classic/check/mark").is_none(), windows);
     assert_eq!(rt.state.settings.sound_theme, SoundSet::RiseAndFall);
 
     rt.state.settings.labs.rise_and_fall_sounds = true;
@@ -332,6 +336,16 @@ fn the_sounds_sheet_lists_rise_and_fall_with_its_lab() {
     assert!(rt.find("set-riseandfall").is_some());
     assert!(rt.find("set-riseandfall/check/mark").is_some());
     assert!(rt.find("set-classic/check/mark").is_none());
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_general_reaches_sounds_without_opening_advanced() {
+    let mut rt = runtime("windows-settings");
+    assert!(rt.find("sound-set-control").is_some());
+    assert!(rt.accessibility_action("sound-set-control", Action::Click, None));
+    settle(&mut rt);
+    assert!(rt.state.is_modal(Modal::SoundSets));
 }
 
 /// The model picker is a dialog named by its title, the only part of the
