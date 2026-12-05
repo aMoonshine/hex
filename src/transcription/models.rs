@@ -243,10 +243,21 @@ pub fn all_models() -> Vec<ModelRef> {
         .collect()
 }
 
+fn russian_choices(streaming_available: bool) -> &'static [(TranscriptionModelId, Recommendation)] {
+    use Recommendation::{Recommended, Vocabulary};
+    use TranscriptionModelId::{GigaAmV3, GigaAmV4, WhisperLargeV3Turbo};
+
+    if streaming_available {
+        &[(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
+    } else {
+        &[(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
+    }
+}
+
 pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
-        CohereTranscribe, GigaAmV3, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
+        CohereTranscribe, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
         ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, SenseVoiceSmall,
         WhisperLargeV3Turbo,
     };
@@ -289,9 +300,7 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
             (IvritWhisperLargeV3Turbo, Recommended),
             (WhisperLargeV3Turbo, Vocabulary),
         ],
-        // FLEURS Russian test: 5.37% WER against Parakeet v3's 6.52%, and
-        // Whisper turbo's 5.36% at a fifth of its speed (Hex's run).
-        "ru" => &[(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
+        "ru" => russian_choices(definition(GigaAmV4).available_where(false, false)),
         // FLEURS Norwegian test: 6.68% WER against Whisper turbo's 8.94%, at
         // 0.89 times its speed and 60% of its download (Hex's run).
         "no" => &[
@@ -1249,19 +1258,34 @@ mod tests {
     #[test]
     fn russian_recommends_gigaam_without_a_hint() {
         use Recommendation::{Recommended, Vocabulary};
-        use TranscriptionModelId::{GigaAmV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV3, GigaAmV4, WhisperLargeV3Turbo};
+        for (streaming_available, recommended) in [(true, GigaAmV4), (false, GigaAmV3)] {
+            assert_eq!(
+                russian_choices(streaming_available),
+                [
+                    (recommended, Recommended),
+                    (WhisperLargeV3Turbo, Vocabulary)
+                ]
+            );
+            let gigaam = definition(recommended);
+            assert_eq!(gigaam.language_choices(), ["ru"]);
+            assert_eq!(gigaam.runtime_language_hint("ru"), None);
+            assert_eq!(gigaam.vocabulary_use(), VocabularyUse::None);
+        }
+        let expected = if definition(GigaAmV4).available_where(false, false) {
+            GigaAmV4
+        } else {
+            GigaAmV3
+        };
         let russian: Vec<_> = choices_for_runtime("ru")
             .into_iter()
             .map(|choice| (choice.model.id, choice.recommendation))
             .collect();
         assert_eq!(
             russian,
-            [(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
+            [(expected, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
         );
-        let gigaam = definition(GigaAmV3);
-        assert_eq!(gigaam.language_choices(), ["ru"]);
-        assert_eq!(gigaam.runtime_language_hint("ru"), None);
-        assert_eq!(gigaam.vocabulary_use(), VocabularyUse::None);
+        assert_eq!(recommended_selection("ru").model, expected);
     }
 
     #[test]

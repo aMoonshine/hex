@@ -35,7 +35,8 @@ use crate::desktop::onboarding::{
     Input, ItemStatus, Practice, SetupItem, SetupStatus, Step as TourStep,
 };
 use crate::transcription::models::{
-    self as transcription_models, TranscriptionModelId, TranscriptionSelection,
+    self as transcription_models, ModelPreparationStage, TranscriptionModelId,
+    TranscriptionSelection,
 };
 
 /// How often the first run looks at the model on disk and the permissions.
@@ -56,6 +57,7 @@ pub(crate) struct Live {
     pub(crate) failure: Option<String>,
     /// The download runs but gained nothing for [`STALL_AFTER`].
     pub(crate) stalled: bool,
+    pub(crate) downloading: bool,
     /// The download's bytes, and when they last grew.
     progress: Option<(u64, f64)>,
     /// A model file chosen with Use a model file… is being added.
@@ -381,6 +383,7 @@ pub(in crate::rune_ui) fn open(ui: &mut Ui) {
         failed: false,
         failure: None,
         stalled: false,
+        downloading: false,
         progress: None,
         using_file: false,
         microphone: ItemStatus::Todo,
@@ -568,10 +571,11 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     // refused, while the tour still reports that pick and nothing else is
     // being prepared (an import the person chose replaces it); then the
     // service's.
-    let preparing_any = ui
-        .view
-        .as_ref()
-        .is_some_and(|view| view.transcription.preparing.is_some());
+    let preparation = ui.view.as_ref().map(|view| &view.transcription);
+    let preparing_any = preparation.is_some_and(|view| view.preparing.is_some());
+    let downloading = preparing_any
+        && preparation.and_then(|view| view.preparation_stage)
+            == Some(ModelPreparationStage::Downloading);
     let picked_failed =
         !preparing_any && ui.tour.as_ref().is_some_and(|tour| tour.flow.pick_failed());
     let failure = super::super::model_import::import_failure(ui)
@@ -692,6 +696,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     // page even when its own reason is gone, so its actions never vanish.
     live.failed =
         !choice_installed && !preparing && (errored || failure.is_some() || picked_failed);
+    live.downloading = downloading;
     live.progress = (preparing && !choice_installed).then_some(match live.progress {
         Some((bytes, since)) if bytes == downloaded_bytes => (bytes, since),
         _ => (downloaded_bytes, now),
@@ -866,6 +871,18 @@ pub(super) fn back_to_models(ui: &mut Ui) {
             live.model_step = ModelStep::Choosing;
         }
     }
+}
+
+/// Stop the automatic download and give the person the regular model picker.
+/// Finishing this tour here keeps the next launch from starting it again.
+pub(super) fn cancel_download(ui: &mut Ui) {
+    let Some(live) = ui.first_run.as_ref().and_then(|s| s.live.as_ref()) else {
+        return;
+    };
+    let language = live.choice.language.clone();
+    ui.send(Request::CancelModel);
+    onboarding::close(ui, true);
+    super::super::picker::open_for_language(ui, &language);
 }
 
 /// "Reopen Hex" once the listener failed and Hex won't relaunch itself.

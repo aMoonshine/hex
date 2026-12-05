@@ -12,7 +12,7 @@ This Windows x64 fork extends the [Anomaly Hex](https://github.com/anomalyco/hex
 
 1. Download the `Portable-win-x64.zip` asset from [Releases](https://github.com/aMoonshine/hex/releases/latest) and extract it to a writable folder.
 2. Run `Start-Hex.vbs`, `Start-Hex.cmd`, or `hex.exe`. Keep `portable.mode` next to the executable.
-3. In **Settings → General**, select **Russian** for the dictation language and **GigaAM v4 Streaming** for the speech model. Hex downloads the roughly 271 MB model on first selection and uses it locally afterwards.
+3. First-run setup recommends **GigaAM v4 Streaming** for Russian and downloads its roughly 271 MB model. Click **Cancel** during setup to stop the download and open the model picker. You can also change the model under **Settings → General**.
 4. Click the current key under **Shortcut**, then press one key or the combination you want. Choose **Hold** to speak while the key is held or **Tap** to start and stop with separate presses. Hex consumes the assigned single key when it triggers. Choose one you can spare while Hex is listening.
 
 **Rise and fall** is included from upstream. Enable it in **Labs → Rise and fall sounds**, then select it under **General → Sounds**.
@@ -25,7 +25,7 @@ The portable build is unsigned. Compare the ZIP's SHA-256 with the accompanying 
 
 1. Скачайте ZIP из [Releases](https://github.com/aMoonshine/hex/releases/latest) и распакуйте в папку, доступную для записи.
 2. Запустите `Start-Hex.vbs`, `Start-Hex.cmd` или `hex.exe`. Оставьте рядом файл `portable.mode`.
-3. В **Настройки → Основные** выберите русский язык диктовки и модель **GigaAM v4 Streaming**. При первом выборе Hex скачает около 271 МБ. Дальше распознавание работает локально.
+3. При первой настройке для русского языка Hex предложит **GigaAM v4 Streaming** и скачает около 271 МБ. Нажмите **Отмена**, чтобы остановить загрузку и открыть список моделей. Модель также можно поменять в разделе **Настройки → Основные**.
 4. Нажмите на текущую клавишу в строке **Сочетание клавиш**, затем нажмите нужную клавишу или комбинацию. Например, `Ё`, F12, Caps Lock или Ctrl+Space. В режиме **Hold** говорите, пока клавиша нажата. В режиме **Tap** первое нажатие начинает диктовку, второе завершает. Когда одиночная клавиша срабатывает, Hex перехватывает её.
 
 Звуки **Rise and fall** можно включить в **Labs**, а затем выбрать в разделе **Звуки**. Сборка без цифровой подписи. Контрольная сумма ZIP лежит рядом с архивом.
