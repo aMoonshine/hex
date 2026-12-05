@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 from zipfile import ZipFile
 
 
@@ -60,13 +61,42 @@ def smoke(archive: Path, weights: Path, wav: Path, scratch: Path) -> None:
 
         preset = root / "probe-settings.json"
         preset.write_text(
-            json.dumps({"transcription.model": "gigaam_v4", "transcription.language": "ru"}),
+            json.dumps({
+                "transcription.model": "gigaam_v4",
+                "transcription.language": "ru",
+                "enable_on_launch": False,
+            }),
             encoding="utf-8",
         )
         hex_cli("settings", "apply", preset, "--json")
         runtime = root / "audiocpp.dll"
         runtime.rename(root / "audiocpp.dll.disabled")
-        assert "gigaam_v4" in hex_cli("settings", "get", "transcription.model", "--json")
+        (root / "Data" / "onboarding-complete").touch()
+        with subprocess.Popen(
+            [root / "hex.exe", "--hidden"],
+            cwd=scratch,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as app:
+            try:
+                # settings get reads the running app rather than the file.
+                deadline = time.monotonic() + 16
+                while True:
+                    try:
+                        saved = hex_cli("settings", "get", "transcription.model", "--json")
+                        break
+                    except RuntimeError:
+                        if app.poll() is not None or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.15)
+                assert "gigaam_v4" in saved, saved
+                hex_cli("quit", "--force", "--json")
+                app.wait(timeout=12)
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=8)
         print("Saved Russian GigaAM v4 choice survives a missing runtime", flush=True)
         print("CYRILLIC PORTABLE GIGAAM SMOKE PASSED", flush=True)
 
