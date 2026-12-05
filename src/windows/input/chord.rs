@@ -3,7 +3,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    VK_ESCAPE, VK_LBUTTON, VK_RETURN, VK_SPACE, VK_TAB,
+};
 
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -126,6 +128,8 @@ pub(crate) struct ChordCapture {
     unsupported: bool,
     /// Every sided modifier key seen down since the chord began.
     seen: ModifierState,
+    cancel_focused: bool,
+    navigation_key: Option<u16>,
 }
 
 impl ChordCapture {
@@ -134,20 +138,43 @@ impl ChordCapture {
         self.mouse_armed
     }
 
-    pub fn poll(&mut self, bind_escape: bool) -> ChordPoll {
-        if !bind_escape && key_down(VK_ESCAPE) {
+    pub fn poll(
+        &mut self,
+        bind_escape: bool,
+        cancel_hit: impl FnOnce() -> bool,
+        cancel_focused: bool,
+    ) -> ChordPoll {
+        self.poll_keys(bind_escape, cancel_hit, cancel_focused, key_down)
+    }
+
+    fn poll_keys(
+        &mut self,
+        bind_escape: bool,
+        cancel_hit: impl FnOnce() -> bool,
+        cancel_focused: bool,
+        down: impl Fn(u16) -> bool,
+    ) -> ChordPoll {
+        if !bind_escape && down(VK_ESCAPE) {
             return ChordPoll::Cancelled;
         }
         if !self.mouse_armed {
             // Do not bind the click that opened the recorder.
-            if !self.arm_mouse(MOUSE_KEYS.iter().any(|&(vk, _)| key_down(vk))) {
+            if !self.arm_mouse(MOUSE_KEYS.iter().any(|&(vk, _)| down(vk))) {
                 return ChordPoll::Pending;
             }
         }
-        let read = ModifierState::read(key_down);
+        // The worker can see mouse-down before Rune dispatches the click.
+        // Resolve the Cancel hit first, including Ctrl+Mouse1.
+        if down(VK_LBUTTON) && cancel_hit() {
+            return ChordPoll::Cancelled;
+        }
+        let read = ModifierState::read(&down);
+        if self.reserves_navigation(&read, cancel_focused, &down) {
+            return ChordPoll::Pending;
+        }
         let altgr = altgr_only();
-        let escape = (bind_escape && key_down(VK_ESCAPE)).then(|| "escape".into());
-        if let Some(key) = escape.or_else(pressed_capture_key) {
+        let escape = (bind_escape && down(VK_ESCAPE)).then(|| "escape".into());
+        if let Some(key) = escape.or_else(|| pressed_capture_key(&down)) {
             // A key chord is what the keys say, AltGr's Ctrl counted: AltGr+Q
             // records as Ctrl+Alt+Q, never Alt+Q. The listener refuses that
             // chord on AltGr for a key that types a character (#1964), so it
@@ -155,7 +182,7 @@ impl ChordCapture {
             // modifier-only path below drops the Ctrl outright.
             return ChordPoll::Captured(key_chord(&read, key));
         }
-        if unsupported_key_down() {
+        if unsupported_key_down(&down) {
             // A key the bindings cannot express (media keys, ...) is being
             // pressed: forget the chord in progress so releasing the
             // modifiers cannot record a wrong modifier-only binding.
@@ -178,6 +205,38 @@ impl ChordCapture {
             return ChordPoll::Captured(self.held());
         }
         ChordPoll::Pending
+    }
+
+    fn reserves_navigation(
+        &mut self,
+        held: &ModifierState,
+        focused: bool,
+        down: &impl Fn(u16) -> bool,
+    ) -> bool {
+        // Keep ownership of a Tab press even after it moves focus away.
+        let was_focused = std::mem::replace(&mut self.cancel_focused, focused);
+        if self.navigation_key.is_some_and(down) {
+            return true;
+        }
+        self.navigation_key = None;
+        if !(focused || was_focused)
+            || held.left_alt
+            || held.right_alt
+            || held.left_control
+            || held.right_control
+            || held.left_windows
+            || held.right_windows
+        {
+            return false;
+        }
+        let shift = held.left_shift || held.right_shift;
+        self.navigation_key = [VK_TAB, VK_RETURN, VK_SPACE]
+            .into_iter()
+            .find(|&key| down(key) && (key == VK_TAB || !shift));
+        if self.navigation_key.is_some() {
+            self.seen = ModifierState::default();
+        }
+        self.navigation_key.is_some()
     }
 
     /// The modifier keys a release would record so far.
@@ -249,7 +308,7 @@ impl ModifierState {
 /// Whether any pressed key is one the capture cannot map to a binding
 /// name: everything except mouse buttons, modifiers, lock/IME keys, and
 /// the mappable set.
-fn unsupported_key_down() -> bool {
+fn unsupported_key_down(down: &impl Fn(u16) -> bool) -> bool {
     for vk in 0x08..=0xFE_u16 {
         match vk {
             // Modifiers (generic + left/right) and the Windows keys.
@@ -258,7 +317,7 @@ fn unsupported_key_down() -> bool {
             0x14..=0x1B => continue,
             _ => {}
         }
-        if !key_down(vk) {
+        if !down(vk) {
             continue;
         }
         let mappable = CAPTURE_NAMED_KEYS.iter().any(|(named, _)| *named == vk)
@@ -274,8 +333,8 @@ fn unsupported_key_down() -> bool {
     false
 }
 
-fn pressed_capture_key() -> Option<String> {
-    if let Some((_, name)) = MOUSE_KEYS.into_iter().find(|&(vk, _)| key_down(vk)) {
+fn pressed_capture_key(down: &impl Fn(u16) -> bool) -> Option<String> {
+    if let Some((_, name)) = MOUSE_KEYS.into_iter().find(|&(vk, _)| down(vk)) {
         return Some(name.into());
     }
     match NUMPAD_DOWN.load(Ordering::Relaxed) {
@@ -299,25 +358,25 @@ fn pressed_capture_key() -> Option<String> {
     if let Some((_, name)) = CAPTURE_NAMED_KEYS
         .iter()
         .copied()
-        .find(|&(vk, _)| vk != VK_CAPITAL && key_down(vk))
+        .find(|&(vk, _)| vk != VK_CAPITAL && down(vk))
     {
         return Some(name.to_string());
     }
     for vk in 0x41..=0x5A_u16 {
         // A-Z
-        if key_down(vk) {
+        if down(vk) {
             return Some(char::from(vk as u8).to_ascii_lowercase().to_string());
         }
     }
     for vk in 0x30..=0x39_u16 {
         // 0-9
-        if key_down(vk) {
+        if down(vk) {
             return Some(char::from(vk as u8).to_string());
         }
     }
     for vk in 0x70..=0x87_u16 {
         // F1-F24
-        if key_down(vk) {
+        if down(vk) {
             return Some(format!("f{}", vk - 0x70 + 1));
         }
     }
@@ -327,6 +386,48 @@ fn pressed_capture_key() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_LCONTROL;
+
+    #[test]
+    fn primary_click_on_cancel_is_never_a_chord_even_with_control() {
+        for control in [false, true] {
+            let mut capture = ChordCapture::default();
+            assert!(capture.arm_mouse(false));
+            let down = |key| key == VK_LBUTTON || (control && key == VK_LCONTROL);
+            assert!(matches!(
+                capture.poll_keys(true, || true, false, down),
+                ChordPoll::Cancelled
+            ));
+            let ChordPoll::Captured(binding) = capture.poll_keys(true, || false, false, down)
+            else {
+                panic!("a primary click off Cancel is still recordable");
+            };
+            assert_eq!(binding.key.as_deref(), Some("mouse1"));
+            assert_eq!(binding.control.is_some(), control);
+        }
+    }
+
+    #[test]
+    fn the_cancel_buttons_tab_press_stays_reserved_until_release() {
+        let mut capture = ChordCapture::default();
+        let tab = |key| key == VK_TAB;
+        assert!(matches!(
+            capture.poll_keys(true, || false, true, tab),
+            ChordPoll::Pending
+        ));
+        assert!(matches!(
+            capture.poll_keys(true, || false, false, tab),
+            ChordPoll::Pending
+        ));
+        assert!(matches!(
+            capture.poll_keys(true, || false, false, |_| false),
+            ChordPoll::Pending
+        ));
+        let ChordPoll::Captured(binding) = capture.poll_keys(true, || false, false, tab) else {
+            panic!("a new Tab press away from Cancel is recordable");
+        };
+        assert_eq!(binding.key.as_deref(), Some("tab"));
+    }
 
     #[test]
     fn the_recorder_keeps_a_whole_caps_lock_press_made_in_hexs_window() {
