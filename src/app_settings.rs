@@ -576,9 +576,9 @@ impl KeyboardModelChoice {
             model: self.model,
             language: self.language.clone(),
         };
-        // An import stays mapped while it is missing or off, like the
-        // saved selection; switching to it then runs the default model.
-        if self.model.is_labs_gated() {
+        // An unavailable choice stays mapped, like a saved selection.
+        // Switching to it then runs a fallback.
+        if self.model.keeps_saved_choice_when_unavailable() {
             return crate::transcription::models::validate_saved(&selection);
         }
         let model = crate::transcription::models::validate(&selection)?;
@@ -1132,7 +1132,10 @@ impl AppSettings {
     }
 
     fn migrate_disabled_transcription_model(&mut self) {
-        if self.transcription.model.is_labs_gated()
+        if self
+            .transcription
+            .model
+            .keeps_saved_choice_when_unavailable()
             || crate::transcription::models::definition(self.transcription.model).available()
         {
             return;

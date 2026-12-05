@@ -261,6 +261,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("License", "Lisans"),
     ("Published benchmarks; not measured in Hex", "Yayımlanmış karşılaştırma sonuçları; Hex'te ölçülmedi"),
     ("{model} needs Labs › Parakeet Ultra, so Hex uses {fallback} until you turn it on or choose another model", "{model} için Labs › Parakeet Ultra gerekli; bu nedenle bunu açana veya başka bir model seçene kadar Hex {fallback} kullanır"),
+    ("{model} needs {runtime}, so Hex uses {fallback} until you restore it or choose another model", "{model} için {runtime} gerekli; bu nedenle bunu geri yükleyene veya başka bir model seçene kadar Hex {fallback} kullanır"),
     ("{rate} · lower is better", "{rate} · düşük olan daha iyi"),
     ("Dataset unknown", "Veri kümesi bilinmiyor"),
     ("Source: {source} at {revision}", "Kaynak: {source}, sürüm {revision}"),

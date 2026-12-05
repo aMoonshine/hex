@@ -171,7 +171,19 @@ pub(crate) fn restrict_dll_search() -> std::io::Result<()> {
 pub fn run(shutdown: &'static AtomicBool) -> Result<()> {
     // Parse first so `--version` and `--help` exit without creating app data.
     let command = Cli::parse().into_command();
-    crate::app_paths::portable::initialize()?;
+    let is_snap = matches!(&command, Command::App { rune_args, .. } if !rune_args.is_empty());
+    if is_snap
+        || matches!(
+            command,
+            Command::Control(crate::control::cli::ControlCli::Status { .. })
+        )
+    {
+        crate::app_paths::portable::initialize_env()?;
+    } else {
+        // Some control commands also run locally. Model check and transcribe
+        // need the isolated Temp directory before they open the audio runtime.
+        crate::app_paths::portable::initialize()?;
+    }
     color_eyre::install()?;
     vulkan::check();
     gpu_fallback::choose();
@@ -186,7 +198,7 @@ pub fn run(shutdown: &'static AtomicBool) -> Result<()> {
     // runtime or touching the data folder, and prints to the terminal that
     // ran it.
     if let Command::App { rune_args, .. } = &command
-        && !rune_args.is_empty()
+        && is_snap
     {
         crate::rune_ui::render_app(rune_args.clone()).run();
         return Ok(());

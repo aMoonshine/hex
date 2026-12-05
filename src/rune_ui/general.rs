@@ -282,6 +282,12 @@ pub(super) fn missing_model(ui: &Ui) -> Option<crate::desktop::onboarding::Model
     if !ui.live() && ui.picker.installed.is_none() {
         return None;
     }
+    // Downloading the weights cannot repair a missing runtime.
+    if ui.settings.transcription.model == transcription_models::TranscriptionModelId::GigaAmV4
+        && !transcription_models::definition(ui.settings.transcription.model).available()
+    {
+        return None;
+    }
     // A saved import that is missing or changed: Hex listens with a
     // downloaded model in its place, and the row's notice says how to fix it.
     if ui.settings.transcription.model.is_labs_gated()

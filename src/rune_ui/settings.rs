@@ -153,26 +153,13 @@ pub(super) fn advance_capture(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
 
 /// Records a shortcut while capture listens; otherwise leaves keys alone.
 /// Where the host records chords itself, keep the keys out of the page.
-pub(super) fn on_key(ui: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn on_key(ui: &mut Ui, event: &KeyEvent, _: &mut Tx) -> bool {
     let Capture::Listening { target, .. } = ui.capture else {
         return false;
     };
     if event.key == Key::Escape && !records_escape(target) {
         cancel_capture(ui);
         return true;
-    }
-    if records_escape(target)
-        && tx.focused() == Some(CANCEL_HOTKEY_RECORDING)
-        && !event.mods.ctrl
-        && !event.mods.alt
-        && !event.mods.logo
-        && (event.key == Key::Tab
-            || (!event.mods.shift
-                && (event.key == Key::Enter
-                    || matches!(&event.key, Key::Text(text) if text == " "))))
-    {
-        // Let Rune navigate from or activate the separate Cancel button.
-        return false;
     }
     if host::RECORDS_KEY_EVENTS {
         match event.key {
@@ -330,6 +317,30 @@ pub(super) fn cancel_capture(ui: &mut Ui) {
 fn cancel_hotkey_recording(ui: &mut Ui, tx: &mut Tx) {
     cancel_capture(ui);
     tx.focus_when_shown(hotkey_key(ShortcutTarget::Dictation), tx.focus_visible());
+}
+
+fn activate_hotkey_cancel(ui: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let rune::Mods {
+        ctrl,
+        alt,
+        logo,
+        shift,
+        cmd,
+        ..
+    } = event.mods;
+    if ctrl
+        || alt
+        || logo
+        || shift
+        || cmd
+        || !(event.key == Key::Enter || matches!(&event.key, Key::Text(text) if text == " "))
+    {
+        return false;
+    }
+    if !tx.key_repeat() {
+        cancel_hotkey_recording(ui, tx);
+    }
+    true
 }
 
 /// The chord a key press records, in the key names Linux registers.
@@ -1146,6 +1157,7 @@ pub(super) fn recorder_face(p: Paint, face: Face, cancel_by_click: bool) -> El {
                     .radius(p.k.radius.md)
                     .hover(p.k.c.hover)
                     .on_press_tx(cancel_hotkey_recording)
+                    .on_key(activate_hotkey_cancel)
                     .child(label("label", tr("Cancel"), p.text()));
                 #[cfg(windows)]
                 let cancel = cancel.on_layout_tx(|ui: &mut Ui, rect, tx| {

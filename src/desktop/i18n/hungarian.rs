@@ -261,6 +261,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("License", "Licenc"),
     ("Published benchmarks; not measured in Hex", "Közzétett teljesítménymérések; a Hexben nem mérve"),
     ("{model} needs Labs › Parakeet Ultra, so Hex uses {fallback} until you turn it on or choose another model", "{model} a Labor › Parakeet Ultra lehetőséget igényli, ezért a Hex a(z) {fallback} modellt használja, amíg be nem kapcsolja, vagy nem választ másik modellt"),
+    ("{model} needs {runtime}, so Hex uses {fallback} until you restore it or choose another model", "{model} a(z) {runtime} fájlt igényli, ezért a Hex a(z) {fallback} modellt használja, amíg vissza nem állítja, vagy nem választ másik modellt"),
     ("{rate} · lower is better", "{rate} · a kisebb a jobb"),
     ("Dataset unknown", "Az adathalmaz ismeretlen"),
     ("Source: {source} at {revision}", "Forrás: {source}, {revision}"),

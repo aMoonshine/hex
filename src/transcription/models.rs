@@ -106,6 +106,11 @@ impl TranscriptionModelId {
     pub const fn is_labs_gated(self) -> bool {
         matches!(self, Self::Custom(_) | Self::ParakeetUltra)
     }
+
+    /// Choices kept on disk while their Labs feature, file, or runtime is unavailable.
+    pub(crate) const fn keeps_saved_choice_when_unavailable(self) -> bool {
+        self.is_labs_gated() || matches!(self, Self::GigaAmV4)
+    }
 }
 
 impl FromStr for TranscriptionModelId {

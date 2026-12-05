@@ -269,6 +269,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("License", "Licença"),
     ("Published benchmarks; not measured in Hex", "Testes publicados; não medidos no Hex"),
     ("{model} needs Labs › Parakeet Ultra, so Hex uses {fallback} until you turn it on or choose another model", "{model} precisa de Labs › Parakeet Ultra, então o Hex usa {fallback} até você ativá-lo ou escolher outro modelo"),
+    ("{model} needs {runtime}, so Hex uses {fallback} until you restore it or choose another model", "{model} precisa de {runtime}, então o Hex usa {fallback} até você restaurá-lo ou escolher outro modelo"),
     ("{rate} · lower is better", "{rate} · quanto menor, melhor"),
     ("Dataset unknown", "Conjunto de dados desconhecido"),
     ("Source: {source} at {revision}", "Fonte: {source}, revisão {revision}"),
