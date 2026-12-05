@@ -716,6 +716,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Preparing voice commands", "Sesli komutlar hazırlanıyor"),
     ("Press a shortcut", "Bir kısayola basın"),
     ("Press shortcut", "Kısayola basın"),
+    ("Choose one key or a key combination", "Bir tuş veya tuş birleşimi seçin"),
     ("Press to start dictating, press again to transcribe", "Dikteye başlamak için basın, yazıya dökmek için yeniden basın"),
     ("Re-paste the most recent dictation", "En son dikteyi yeniden yapıştır"),
     ("Start and stop an annotation", "Bir notu başlat ve durdur"),

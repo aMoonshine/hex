@@ -662,9 +662,10 @@ fn parse(key: &Key, raw: &str, shortcuts: &ShortcutRules) -> Result<Value, Contr
                 .map_err(|error| ControlError::new("internal", error.to_string()))
         }
         Kind::Json => serde_json::from_str(raw).map_err(|error| invalid(name, &error.to_string())),
-        Kind::Shortcut(_) => {
-            let binding =
-                parse_hotkey(trimmed, shortcuts.key_named).map_err(|why| invalid(name, &why))?;
+        Kind::Shortcut(slot) => {
+            let allow_single_key = cfg!(target_os = "windows") && slot == HotkeySlot::Dictation;
+            let binding = parse_hotkey(trimmed, shortcuts.key_named, allow_single_key)
+                .map_err(|why| invalid(name, &why))?;
             serde_json::to_value(binding)
                 .map_err(|error| ControlError::new("internal", error.to_string()))
         }
@@ -677,6 +678,13 @@ mod tests {
     use crate::app_settings::ModifierSide;
 
     use super::registry::NEEDS;
+
+    fn parse_hotkey(
+        text: &str,
+        key_named: fn(&str) -> Result<HotkeyKey, String>,
+    ) -> Result<HotkeyBinding, String> {
+        super::parse_hotkey(text, key_named, false)
+    }
 
     #[test]
     fn a_managed_setting_is_refused() {
@@ -1610,7 +1618,29 @@ mod tests {
     }
 
     #[test]
-    fn caps_lock_alone_needs_no_lab_on_windows_but_navigation_still_does() {
+    #[cfg(target_os = "windows")]
+    fn windows_dictation_keys_round_trip_through_the_real_cli_rules() {
+        let rules = crate::rune_ui::shortcut_rules();
+        for (input, expected) in [
+            ("backquote", "oem3"),
+            ("ё", "oem3"),
+            ("F12", "f12"),
+            ("numplus", "numplus"),
+            ("volume down", "volumedown"),
+            ("control+space", "control+space"),
+        ] {
+            let settings = AppSettings::default();
+            let change = apply(&settings, "dictation_hotkey", input, &rules).unwrap();
+            let binding = change.settings.dictation_hotkey;
+            let printed = format_hotkey(&binding);
+            assert_eq!(printed, expected);
+            let read = apply(&settings, "dictation_hotkey", &printed, &rules).unwrap();
+            assert_eq!(read.settings.dictation_hotkey, binding);
+        }
+    }
+
+    #[test]
+    fn single_dictation_keys_need_no_lab_on_windows() {
         let rules = ShortcutRules {
             key_named: |name| Ok(HotkeyKey::named(name)),
             rule: |_, _| Ok(()),
@@ -1634,20 +1664,16 @@ mod tests {
             }
         }
         for name in ["insert", "home", "end", "pageup", "pagedown"] {
-            let error = apply(&settings, "dictation_hotkey", name, &rules).unwrap_err();
-            assert_eq!(error.code, "invalid-value", "{name}");
+            let result = apply(&settings, "dictation_hotkey", name, &rules);
             if cfg!(target_os = "windows") {
+                assert_eq!(
+                    format_hotkey(&result.unwrap().settings.dictation_hotkey),
+                    name
+                );
+                let error = apply(&settings, "raw_dictation_hotkey", name, &rules).unwrap_err();
                 assert!(error.message.contains("Special keys alone"), "{name}");
-                let on = apply(&settings, "labs.standalone_special_keys", "on", &rules)
-                    .unwrap()
-                    .settings;
-                let saved = apply(&on, "dictation_hotkey", name, &rules)
-                    .unwrap()
-                    .settings;
-                let off = apply(&saved, "labs.standalone_special_keys", "off", &rules)
-                    .unwrap()
-                    .settings;
-                assert_eq!(off.dictation_hotkey, HotkeyBinding::default(), "{name}");
+            } else {
+                assert_eq!(result.unwrap_err().code, "invalid-value", "{name}");
             }
         }
     }
@@ -1656,6 +1682,9 @@ mod tests {
     /// alone on, and turning the toggle off puts it back to the default.
     #[test]
     fn section_alone_needs_its_labs_toggle() {
+        if cfg!(target_os = "windows") {
+            return;
+        }
         let settings = AppSettings::default();
         let without_toggle = apply(&settings, "dictation_hotkey", "§", &rules());
         assert_eq!(without_toggle.unwrap_err().code, "invalid-value");
@@ -1678,6 +1707,19 @@ mod tests {
     /// saved one back to its default.
     #[test]
     fn the_microphone_key_needs_its_labs_toggle() {
+        if cfg!(target_os = "windows") {
+            let rules = crate::rune_ui::shortcut_rules();
+            assert!(
+                apply(
+                    &AppSettings::default(),
+                    "dictation_hotkey",
+                    "microphone",
+                    &rules
+                )
+                .is_err()
+            );
+            return;
+        }
         let settings = AppSettings::default();
         let without_toggle = apply(&settings, "dictation_hotkey", "microphone", &rules());
         assert_eq!(without_toggle.unwrap_err().code, "invalid-value");

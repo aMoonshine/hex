@@ -14,9 +14,14 @@ pub(crate) fn hotkey_key_named(name: &str) -> Result<HotkeyKey, &'static str> {
 
 /// The key `name` names: Linux and Windows bind keys by name, and the
 /// shortcut's rule ([`shortcut_rule`]) checks it can register.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub(crate) fn hotkey_key_named(name: &str) -> Result<HotkeyKey, &'static str> {
     Ok(HotkeyKey::named(name))
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn hotkey_key_named(name: &str) -> Result<HotkeyKey, &'static str> {
+    Ok(crate::windows::input::named_key(name))
 }
 
 /// The OS's shortcut rules for `hex settings set`.

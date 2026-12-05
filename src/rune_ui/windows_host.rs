@@ -71,8 +71,8 @@ impl Backend {
 
     pub(super) fn send(&mut self, request: Request) -> Result<()> {
         match request {
-            Request::CaptureShortcutFor(_) => {
-                self.chords = Some(ChordWatch::start(self.wake.clone())?);
+            Request::CaptureShortcutFor(target) => {
+                self.chords = Some(ChordWatch::start(self.wake.clone(), target)?);
                 Ok(())
             }
             Request::CancelShortcut => {
@@ -159,7 +159,7 @@ struct ChordWatch {
 }
 
 impl ChordWatch {
-    fn start(wake: Arc<dyn Fn() + Send + Sync>) -> Result<Self> {
+    fn start(wake: Arc<dyn Fn() + Send + Sync>, target: ShortcutTarget) -> Result<Self> {
         crate::windows::input::set_capture_inhibited(true);
         let (sender, results) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -187,7 +187,7 @@ impl ChordWatch {
                     if !crate::windows::input::app_is_foreground() {
                         continue;
                     }
-                    let chord = match capture.poll() {
+                    let chord = match capture.poll(target == ShortcutTarget::Dictation) {
                         ChordPoll::Pending if capture.held() == shown => continue,
                         ChordPoll::Pending => {
                             shown = capture.held();
@@ -240,8 +240,7 @@ impl Drop for ChordWatch {
     }
 }
 
-/// A dictation shortcut needs a modifier, a function key, or a mouse button,
-/// and Paste Last fires on a key press.
+/// Dictation accepts a lone key or a chord. Other actions keep their own rules.
 pub(super) fn validate_hotkey(
     target: ShortcutTarget,
     binding: &HotkeyBinding,
@@ -259,9 +258,13 @@ pub(super) fn validate_hotkey(
             .map(|_| ())
             .map_err(|_| tr("Unsupported key"));
     }
-    WindowsHotkey::from(binding)
-        .validate()
-        .map_err(|_| tr("Add a modifier"))
+    let hotkey = WindowsHotkey::from(binding);
+    if target == ShortcutTarget::Dictation {
+        return hotkey
+            .validate_dictation()
+            .map_err(|_| tr("Unsupported key"));
+    }
+    hotkey.validate().map_err(|_| tr("Add a modifier"))
 }
 
 /// The listener's retained history, shared with the window.

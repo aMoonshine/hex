@@ -75,6 +75,7 @@ fn cli_refusal_message(refusal: ShortcutRefusal) -> String {
 pub fn parse_hotkey(
     text: &str,
     key_named: fn(&str) -> Result<HotkeyKey, String>,
+    allow_single_key: bool,
 ) -> Result<HotkeyBinding, String> {
     let mut modifiers = HotkeyModifiers::default();
     let mut key = None;
@@ -147,6 +148,7 @@ pub fn parse_hotkey(
         // keys alone, are checked against their Labs toggle when set.
         // Windows accepts Caps Lock alone without a Lab.
         if modifiers.is_empty()
+            && !allow_single_key
             && !HotkeyKey::is_function_name(&key.label)
             && !key.is_mouse()
             && !HotkeyKey::special_name(&key.label)
@@ -186,7 +188,12 @@ pub fn format_hotkey(binding: &HotkeyBinding) -> String {
     .flatten()
     .collect();
     if let Some(key) = &binding.key {
-        parts.push(key.label.to_lowercase().replace(' ', ""));
+        let name = if cfg!(target_os = "windows") && key.label.eq_ignore_ascii_case("num +") {
+            "numplus".into()
+        } else {
+            key.label.to_lowercase().replace(' ', "")
+        };
+        parts.push(name);
     }
     parts.join("+")
 }

@@ -55,7 +55,7 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             &KEYBOARD,
             tr("Shortcut"),
             ShortcutTarget::Dictation,
-            None,
+            cfg!(target_os = "windows").then(|| tr("Choose one key or a key combination")),
         ));
         rows.push(super::shortcut_mode::row(ui, p).into());
         // Toggle has a cancel shortcut; Hold has none.
@@ -1374,8 +1374,9 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
         ui.capture,
         Capture::Listening { target: active, .. } if active == target
     );
+    let cancel_by_click = listening && s::records_escape(target);
     let content = match face {
-        Face::Listening(_) => s::recorder_face(p, face, true).key("face"),
+        Face::Listening(_) => s::recorder_face(p, face, cancel_by_click).key("face"),
         Face::Shortcut { saved } => {
             let keys = match s::binding(&ui.settings, target) {
                 Some(binding) => {
@@ -1411,7 +1412,11 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
     let mut button = row()
         .key(s::hotkey_key(target))
         .role("button")
-        .label(s::face_label(face))
+        .label(if cancel_by_click {
+            tr("Cancel")
+        } else {
+            s::face_label(face)
+        })
         .center_y()
         .padding(2.0)
         .mr(-3.0)
@@ -1419,7 +1424,13 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
         // While listening, keys reach the recorder rather than pressing it again.
         .focusable(!listening)
         .focus_ring(2.0, 0.0, c.border_focus)
-        .on_press(move |ui: &mut Ui| s::begin_capture(ui, target))
+        .on_press(move |ui: &mut Ui| {
+            if cancel_by_click {
+                s::cancel_capture(ui);
+            } else {
+                s::begin_capture(ui, target);
+            }
+        })
         .child(col().key("content").child(content));
     if listening {
         button = button.fill(c.bg_button_neutral);
