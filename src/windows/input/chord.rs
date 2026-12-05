@@ -130,6 +130,7 @@ pub(crate) struct ChordCapture {
     seen: ModifierState,
     cancel_focused: bool,
     navigation_key: Option<u16>,
+    cancel_click: bool,
 }
 
 impl ChordCapture {
@@ -163,12 +164,16 @@ impl ChordCapture {
                 return ChordPoll::Pending;
             }
         }
-        // The worker can see mouse-down before Rune dispatches the click.
-        // Resolve the Cancel hit first, including Ctrl+Mouse1.
-        if down(VK_LBUTTON) && cancel_hit() {
-            return ChordPoll::Cancelled;
-        }
         let read = ModifierState::read(&down);
+        // Rune owns the click through button-up. Keep the whole gesture
+        // out of the recorder, including a modifier released after Mouse1.
+        let primary_down = down(VK_LBUTTON);
+        self.cancel_click |= primary_down && cancel_hit();
+        if self.cancel_click {
+            self.seen = ModifierState::default();
+            self.cancel_click = primary_down || read.any();
+            return ChordPoll::Pending;
+        }
         if self.reserves_navigation(&read, cancel_focused, &down) {
             return ChordPoll::Pending;
         }
@@ -396,7 +401,19 @@ mod tests {
             let down = |key| key == VK_LBUTTON || (control && key == VK_LCONTROL);
             assert!(matches!(
                 capture.poll_keys(true, || true, false, down),
-                ChordPoll::Cancelled
+                ChordPoll::Pending
+            ));
+            assert!(matches!(
+                capture.poll_keys(true, || false, false, down),
+                ChordPoll::Pending
+            ));
+            assert!(matches!(
+                capture.poll_keys(true, || false, false, |key| control && key == VK_LCONTROL),
+                ChordPoll::Pending
+            ));
+            assert!(matches!(
+                capture.poll_keys(true, || false, false, |_| false),
+                ChordPoll::Pending
             ));
             let ChordPoll::Captured(binding) = capture.poll_keys(true, || false, false, down)
             else {
