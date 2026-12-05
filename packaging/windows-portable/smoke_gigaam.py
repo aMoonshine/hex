@@ -1,6 +1,7 @@
 """Verify a portable ZIP and run GigaAM v4 from a path with Cyrillic characters."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -56,6 +57,17 @@ def smoke(archive: Path, weights: Path, wav: Path, scratch: Path) -> None:
         assert "(stream)" in bench and re.search(r"word_differences\s+0 of [1-9]\d*", bench), bench
         assert PORTABLE_DIRS.issubset(item.name for item in root.iterdir() if item.is_dir())
         print(root, check, bench, sep="\n", flush=True)
+
+        preset = root / "probe-settings.json"
+        preset.write_text(
+            json.dumps({"transcription.model": "gigaam_v4", "transcription.language": "ru"}),
+            encoding="utf-8",
+        )
+        hex_cli("settings", "apply", preset, "--json")
+        runtime = root / "audiocpp.dll"
+        runtime.rename(root / "audiocpp.dll.disabled")
+        assert "gigaam_v4" in hex_cli("settings", "get", "transcription.model", "--json")
+        print("Saved Russian GigaAM v4 choice survives a missing runtime", flush=True)
         print("CYRILLIC PORTABLE GIGAAM SMOKE PASSED", flush=True)
 
 

@@ -21,26 +21,36 @@ impl Paths {
         let Some(root) = executable.parent() else {
             return Ok(None);
         };
-        match fs::metadata(root.join("portable.mode")) {
-            Ok(marker) if marker.is_file() => Ok(Some(Self {
-                data: root.join("Data"),
-                profile: root.join("Profile"),
-                temp: root.join("Temp"),
-            })),
-            Ok(_) => Ok(None),
+        match fs::symlink_metadata(root.join("portable.mode")) {
+            Ok(marker) => {
+                ensure!(
+                    marker.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+                    "{} must be a local file in the portable folder",
+                    root.join("portable.mode").display()
+                );
+                Ok(marker.is_file().then(|| Self {
+                    data: root.join("Data"),
+                    profile: root.join("Profile"),
+                    temp: root.join("Temp"),
+                }))
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error).wrap_err("could not read portable.mode"),
         }
     }
 
-    fn create(&self) -> Result<()> {
+    fn prepare(&self, create_dirs: bool) -> Result<()> {
         for path in [&self.data, &self.profile, &self.temp] {
-            if let Err(error) = fs::create_dir(path)
+            if create_dirs
+                && let Err(error) = fs::create_dir(path)
                 && error.kind() != ErrorKind::AlreadyExists
             {
                 return Err(error).wrap_err_with(|| format!("could not create {}", path.display()));
             }
-            let metadata = fs::symlink_metadata(path)?;
+            let metadata = match fs::symlink_metadata(path) {
+                Err(error) if !create_dirs && error.kind() == ErrorKind::NotFound => continue,
+                result => result?,
+            };
             ensure!(
                 metadata.is_dir() && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
                 "{} must be a local directory in the portable folder",
@@ -61,11 +71,20 @@ pub(super) fn profile() -> Option<PathBuf> {
 
 /// Set the process paths after parsing and before dispatch or worker startup.
 pub(crate) fn initialize() -> Result<()> {
+    initialize_with_dirs(true)
+}
+
+/// Set the process paths without creating directories for read-only/control invocations.
+pub(crate) fn initialize_env() -> Result<()> {
+    initialize_with_dirs(false)
+}
+
+fn initialize_with_dirs(create_dirs: bool) -> Result<()> {
     let executable = std::env::current_exe().wrap_err("could not locate hex.exe")?;
     let Some(paths) = Paths::beside(&executable)? else {
         return Ok(());
     };
-    paths.create()?;
+    paths.prepare(create_dirs)?;
     // SAFETY: Windows serializes environment changes. Startup has not begun
     // dispatching commands or starting worker threads yet.
     unsafe {
@@ -97,12 +116,17 @@ mod tests {
         assert_eq!(paths.data, root.join("Data"));
         assert_eq!(paths.profile, root.join("Profile"));
         assert_eq!(paths.temp, root.join("Temp"));
-        paths.create().unwrap();
-        paths.create().unwrap();
+        paths.prepare(false).unwrap();
+        assert!(!paths.data.exists());
+        assert!(!paths.profile.exists());
+        assert!(!paths.temp.exists());
+        paths.prepare(true).unwrap();
+        paths.prepare(true).unwrap();
 
         fs::remove_dir(&paths.profile).unwrap();
         fs::write(&paths.profile, "test file").unwrap();
-        assert!(paths.create().is_err());
+        assert!(paths.prepare(true).is_err());
+        assert!(paths.prepare(false).is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 }
