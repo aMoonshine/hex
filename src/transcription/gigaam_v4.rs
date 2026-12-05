@@ -295,7 +295,6 @@ impl Model {
             cancel,
             received: 0,
             partial: Partial::default(),
-            last_word_end_ms: None,
         })
     }
 
@@ -312,7 +311,6 @@ pub(super) struct Stream<'a> {
     cancel: &'a CancelToken,
     received: i64,
     partial: Partial,
-    last_word_end_ms: Option<u64>,
 }
 
 impl Stream<'_> {
@@ -351,14 +349,13 @@ impl Stream<'_> {
         let mut result = null_mut();
         api.check(unsafe { (api.stream_finish)(self.model.session.raw(), &mut result) })?;
         let result = OwnedHandle::new(result, api.result_free)?;
-        let transcript = api.transcript(result.raw())?;
-        self.last_word_end_ms = transcript.words.last().map(|word| word.end_ms as u64);
-        Ok(transcript)
+        api.transcript(result.raw())
     }
 }
 
-// The first token's emission frame can lag the speech that produced it.
-// Leave text_start_ms unset: it cannot establish that the opening was lost.
+// PauseCap needs acoustic alignment. audio.cpp reports token emission frames,
+// so leave text_start_ms and text_end_ms at None. A whole-clip retry drives
+// the same GigaAM v4 stream.
 impl StreamFeed for Stream<'_> {
     fn feed(&mut self, pcm: &[f32]) -> Result<(), String> {
         self.push(pcm).map_err(|error| format!("{error:#}"))
@@ -372,10 +369,6 @@ impl StreamFeed for Stream<'_> {
 
     fn partial(&self) -> Partial {
         self.partial.clone()
-    }
-
-    fn text_end_ms(&self) -> Option<u64> {
-        self.last_word_end_ms
     }
 }
 
