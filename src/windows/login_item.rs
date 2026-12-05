@@ -10,7 +10,6 @@ use crate::desktop::login_item::{LoginItemStatus, from_rune};
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE_NAME: &str = "Hex";
 
-<<<<<<< HEAD
 fn rune_options() -> rune::login_item::LoginItemOptions {
     rune::login_item::LoginItemOptions::new()
         .app_id(VALUE_NAME)
@@ -20,12 +19,19 @@ fn rune_options() -> rune::login_item::LoginItemOptions {
 /// Return the Windows startup status, including `RequiresApproval` when the
 /// user disabled Hex in Task Manager or Windows Startup Apps.
 pub fn status() -> LoginItemStatus {
+    if crate::app_paths::portable::active() {
+        return LoginItemStatus::Disabled;
+    }
     from_rune(rune::login_item::status_with(&rune_options()))
 }
 
 /// Register or unregister Hex for Windows startup and return the resulting
 /// status (including `RequiresApproval` when blocked in Startup Apps).
 pub fn set_status(enabled: bool) -> Result<LoginItemStatus> {
+    color_eyre::eyre::ensure!(
+        !crate::app_paths::portable::active(),
+        "Windows startup registration is disabled in portable mode"
+    );
     rune::login_item::set_enabled_with(enabled, &rune_options())
         .map(from_rune)
         .map_err(|error| color_eyre::eyre::eyre!("{error}"))
@@ -35,13 +41,6 @@ pub fn set_status(enabled: bool) -> Result<LoginItemStatus> {
 /// currently approves it (used when repointing an existing registration during
 /// self-update).
 fn is_registered() -> Result<bool> {
-=======
-/// Return the Windows-owned startup registration state.
-pub fn is_enabled() -> Result<bool> {
-    if crate::app_paths::portable::active() {
-        return Ok(false);
-    }
->>>>>>> 3f5731d3 (Isolate Windows portable data beside the executable)
     let current_user = RegKey::predef(HKEY_CURRENT_USER);
     let key = match current_user.open_subkey_with_flags(RUN_KEY, KEY_READ) {
         Ok(key) => key,
@@ -55,37 +54,12 @@ pub fn is_enabled() -> Result<bool> {
     }
 }
 
-<<<<<<< HEAD
 /// Return whether Hex is registered and approved to launch at Windows login.
 pub fn is_enabled() -> Result<bool> {
-    Ok(is_registered()? && status() == LoginItemStatus::Enabled)
-=======
-/// Register or unregister the current executable for the current Windows user.
-pub fn set_enabled(enabled: bool) -> Result<()> {
-    color_eyre::eyre::ensure!(
-        !crate::app_paths::portable::active(),
-        "Windows startup registration is disabled in portable mode"
-    );
-    if enabled {
-        let executable = std::env::current_exe().wrap_err("could not locate the Hex executable")?;
-        write_startup_command(&executable, "could not register Hex to launch at login")?;
-    } else {
-        let current_user = RegKey::predef(HKEY_CURRENT_USER);
-        let key = match current_user.open_subkey_with_flags(RUN_KEY, KEY_WRITE) {
-            Ok(key) => key,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => {
-                return Err(error).wrap_err("could not open Windows startup applications");
-            }
-        };
-        if let Err(error) = key.delete_value(VALUE_NAME)
-            && error.kind() != ErrorKind::NotFound
-        {
-            return Err(error).wrap_err("could not unregister Hex from Windows startup");
-        }
+    if crate::app_paths::portable::active() {
+        return Ok(false);
     }
-    Ok(())
->>>>>>> 3f5731d3 (Isolate Windows portable data beside the executable)
+    Ok(is_registered()? && status() == LoginItemStatus::Enabled)
 }
 
 /// Rewrite an existing startup registration to a new executable, e.g.
