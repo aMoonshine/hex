@@ -724,6 +724,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Preparing voice commands", "Подготовка голосовых команд"),
     ("Press a shortcut", "Нажмите сочетание клавиш"),
     ("Press shortcut", "Нажмите сочетание"),
+    ("Choose one key or a key combination", "Выберите одну клавишу или сочетание"),
     ("Press to start dictating, press again to transcribe", "Нажмите, чтобы начать диктовку, нажмите снова, чтобы распознать"),
     ("Re-paste the most recent dictation", "Повторно вставить последнюю диктовку"),
     (

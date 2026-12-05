@@ -336,10 +336,17 @@ impl AppSettings {
     /// Puts back every shortcut `matches`: required slots to their defaults,
     /// optional ones unbound. Returns whether any changed.
     pub(super) fn reset_shortcuts(&mut self, matches: impl Fn(&HotkeyBinding) -> bool) -> bool {
+        self.reset_shortcuts_where(|_, binding| matches(binding))
+    }
+
+    pub(super) fn reset_shortcuts_where(
+        &mut self,
+        matches: impl Fn(HotkeySlot, &HotkeyBinding) -> bool,
+    ) -> bool {
         let slots: Vec<HotkeySlot> = HotkeySlot::all_in(self).collect();
         let mut reset = false;
         for slot in slots {
-            if slot.get(self).is_some_and(&matches) {
+            if slot.get(self).is_some_and(|binding| matches(slot, binding)) {
                 slot.reset(self);
                 reset = true;
             }
@@ -401,7 +408,10 @@ pub fn check_shortcut_policy(
     }
     // Plain ⌫ turns an optional shortcut off rather than binding (`record`).
     // Windows' cancel key may be any key alone, as it always could.
-    if binding.is_bare_erase() && !(cfg!(target_os = "windows") && slot == HotkeySlot::Cancel) {
+    let windows_single_key = cfg!(target_os = "windows") && slot == HotkeySlot::Dictation;
+    if binding.is_bare_erase()
+        && !(windows_single_key || cfg!(target_os = "windows") && slot == HotkeySlot::Cancel)
+    {
         return Err(ShortcutRefusal::BareErase);
     }
     // Mouse buttons need Labs › Mouse shortcuts on macOS.
@@ -437,6 +447,7 @@ pub fn check_shortcut_policy(
     }
     // Windows: a navigation key alone needs Labs › Special keys alone.
     if cfg!(target_os = "windows")
+        && !windows_single_key
         && binding.is_lone_navigation_key()
         && !settings.special_keys_allowed()
     {

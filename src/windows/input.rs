@@ -10,9 +10,8 @@ use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    MAPVK_VK_TO_CHAR, MapVirtualKeyW, SendInput, VK_CONTROL, VK_ESCAPE, VK_LMENU, VK_LWIN, VK_MENU,
-    VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VkKeyScanW,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
+    VK_CONTROL, VK_ESCAPE, VK_LMENU, VK_LWIN, VK_MENU, VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG,
@@ -133,6 +132,14 @@ impl WindowsHotkey {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.validate_key(false)
+    }
+
+    pub fn validate_dictation(&self) -> Result<()> {
+        self.validate_key(true)
+    }
+
+    fn validate_key(&self, allow_single_key: bool) -> Result<()> {
         let modifier_count = self.modifiers().count();
         let Some(key) = self.key.as_deref() else {
             if modifier_count == 0 {
@@ -160,12 +167,20 @@ impl WindowsHotkey {
             || HotkeyKey::special_name(key)
             || HotkeyKey::caps_lock_name(key)
             || HotkeyKey::navigation_name(key);
-        if !types_nothing && modifier_count == 0 {
+        if !allow_single_key && !types_nothing && modifier_count == 0 {
             return Err(eyre!(
                 "Windows dictation shortcuts require a modifier, a function key, Menu, Pause, or Scroll Lock"
             ));
         }
         Ok(())
+    }
+
+    fn consumes_single_key(&self) -> bool {
+        self.modifiers().is_empty()
+            && self
+                .key
+                .as_deref()
+                .is_some_and(|key| HotkeyKey::mouse_number(key).is_none())
     }
 
     pub fn label(&self) -> String {
@@ -521,7 +536,7 @@ impl WindowsHotkeyMonitor {
         shortcut_mode: ShortcutMode,
         share_trigger: bool,
     ) -> Result<Self> {
-        binding.validate()?;
+        binding.validate_dictation()?;
         let cancel_vk = cancel
             .as_ref()
             .and_then(|cancel| cancel.key.as_deref())
@@ -1129,13 +1144,13 @@ fn process_button(
             } else if state.trigger_vk == Some(vk) {
                 if is_down {
                     if state.trigger_down {
-                        suppressed = !state.share_trigger;
+                        suppressed = !state.share_trigger || state.binding.consumes_single_key();
                     } else if !state.dirty
                         && !state.capture.owned_by_other(DictationFlavour::Normal)
                         && state.holds(&state.binding)
                     {
                         state.trigger_down = true;
-                        suppressed = !state.share_trigger;
+                        suppressed = !state.share_trigger || state.binding.consumes_single_key();
                         state.capture.claim(DictationFlavour::Normal);
                         let was_locked = state.capture.is_locked();
                         if let Some(action) = state.capture.press(
@@ -1159,7 +1174,7 @@ fn process_button(
                     }
                 } else if state.trigger_down {
                     state.trigger_down = false;
-                    suppressed = !state.share_trigger;
+                    suppressed = !state.share_trigger || state.binding.consumes_single_key();
                     if let Some(action) = state.capture.release(state.double_tap_enabled, time) {
                         send_event(state, action, time);
                     }
@@ -1243,6 +1258,10 @@ fn send_event(state: &mut CallbackState, action: HotkeyAction, timestamp_ms: u32
 }
 
 mod chord;
+mod key_codes;
+
+use self::key_codes::MOUSE_KEYS;
+pub(crate) use self::key_codes::{keycap_label, named_key, virtual_key};
 
 pub(crate) use chord::{ChordCapture, ChordPoll, NumpadWatch};
 
@@ -1310,164 +1329,11 @@ fn numpad_key(event: &KBDLLHOOKSTRUCT) -> Option<u32> {
         .map(|(_, vk)| vk)
 }
 
-/// Non-modifier keys the capture scans, paired with the names
-/// [`virtual_key`] accepts (letters, digits, function keys, and the
-/// layout's punctuation are scanned separately). Numpad keys are named
-/// `num 1`, `num *`, ...: their own keys, not the top row's.
-const CAPTURE_NAMED_KEYS: [(u16, &str); 46] = [
-    (VK_SPACE, "space"),
-    (VK_RETURN, "enter"),
-    (VK_TAB, "tab"),
-    (0x08, "backspace"),
-    (0x2e, "delete"),
-    (0x2d, "insert"),
-    (0x24, "home"),
-    (0x23, "end"),
-    (0x21, "pageup"),
-    (0x22, "pagedown"),
-    (0x25, "left"),
-    (0x26, "up"),
-    (0x27, "right"),
-    (0x28, "down"),
-    (0x13, "pause"),
-    (0x91, "scroll lock"),
-    // The recorder reads Caps Lock from its hook, which keeps the press
-    // (`chord::CAPS_LOCK_DOWN`); a shortcut on it keeps every press it fires
-    // on, so the lock never flips.
-    (VK_CAPITAL, "caps lock"),
-    (0x5D, "menu"),
-    // The punctuation keys, by their layout-independent virtual keys; the
-    // keycap shows what each types on the active layout (`keycap_label`).
-    (0xBA, "oem 1"),
-    (0xBF, "oem 2"),
-    (0xC0, "oem 3"),
-    (0xDB, "oem 4"),
-    (0xDC, "oem 5"),
-    (0xDD, "oem 6"),
-    (0xDE, "oem 7"),
-    (0xDF, "oem 8"),
-    (0xBB, "oem plus"),
-    (0xBC, "oem comma"),
-    (0xBD, "oem minus"),
-    (0xBE, "oem period"),
-    (0xE2, "oem 102"),
-    (0x60, "num 0"),
-    (0x61, "num 1"),
-    (0x62, "num 2"),
-    (0x63, "num 3"),
-    (0x64, "num 4"),
-    (0x65, "num 5"),
-    (0x66, "num 6"),
-    (0x67, "num 7"),
-    (0x68, "num 8"),
-    (0x69, "num 9"),
-    (0x6A, "num *"),
-    (0x6B, "num +"),
-    (0x6D, "num -"),
-    (0x6E, "num ."),
-    (0x6F, "num /"),
-];
-
-/// The keycap for a saved key label: a punctuation key shows the character
-/// it types on the active layout now (`;`, `ù`), else its name (`Oem 3`).
-pub(crate) fn keycap_label(label: &str) -> String {
-    let name = label.to_ascii_lowercase();
-    CAPTURE_NAMED_KEYS
-        .into_iter()
-        .find(|&(_, named)| named == name && named.starts_with("oem "))
-        .and_then(|(vk, _)| {
-            // SAFETY: a pure lookup in this thread's keyboard layout.
-            let mapped = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_CHAR) };
-            char::from_u32(mapped & 0xFFFF)
-                .filter(|character| !character.is_control() && !character.is_whitespace())
-        })
-        .map_or_else(
-            || label.to_string(),
-            |character| character.to_uppercase().collect(),
-        )
-}
-
-/// The punctuation key that types `character` on the active layout, for a
-/// shortcut written with the character (`ctrl+;`).
-fn punctuation_key(character: char) -> Option<u32> {
-    let mut units = [0u16; 2];
-    let [unit] = character.encode_utf16(&mut units) else {
-        return None;
-    };
-    // SAFETY: a pure lookup in this thread's keyboard layout.
-    let scanned = unsafe { VkKeyScanW(*unit) };
-    let vk = scanned as u16 & 0xFF;
-    (scanned != -1
-        && CAPTURE_NAMED_KEYS
-            .iter()
-            .any(|&(named, name)| named == vk && name.starts_with("oem ")))
-    .then_some(u32::from(vk))
-}
-
-const MOUSE_KEYS: [(u16, &str); 5] = [
-    (0x01, "mouse1"),
-    (0x02, "mouse2"),
-    (0x04, "mouse3"),
-    (0x05, "mouse4"),
-    (0x06, "mouse5"),
-];
-
-pub(crate) fn virtual_key(key: &str) -> Result<u32> {
-    let normalized = key.trim().to_ascii_lowercase();
-    if let Some(number) = HotkeyKey::mouse_number(&normalized) {
-        return MOUSE_KEYS
-            .get(usize::from(number - 1))
-            .map(|&(vk, _)| u32::from(vk))
-            .ok_or_else(|| eyre!("Windows supports Mouse 1 through Mouse 5"));
-    }
-    if let Some((vk, _)) = CAPTURE_NAMED_KEYS
-        .into_iter()
-        .find(|&(_, name)| name == normalized)
-    {
-        return Ok(u32::from(vk));
-    }
-    let virtual_key = match normalized.as_str() {
-        "return" => u32::from(VK_RETURN),
-        "escape" => u32::from(VK_ESCAPE),
-        "num enter" => NUMPAD_ENTER,
-        name if HotkeyKey::caps_lock_name(name) => u32::from(VK_CAPITAL),
-        name if HotkeyKey::special_name(name) && name != "menu" && name != "pause" => 0x91,
-        "page_up" => 0x21,
-        "page_down" => 0x22,
-        _ => {
-            if let Some(number) = normalized
-                .strip_prefix('f')
-                .and_then(|number| number.parse::<u32>().ok())
-                .filter(|number| (1..=24).contains(number))
-            {
-                0x70 + number - 1
-            } else if let Some(character) = single_character(&normalized) {
-                if character.is_ascii_alphanumeric() {
-                    u32::from(character.to_ascii_uppercase() as u8)
-                } else if let Some(vk) = punctuation_key(character) {
-                    vk
-                } else {
-                    return Err(eyre!(
-                        "{key} isn't a key on the active Windows keyboard layout"
-                    ));
-                }
-            } else {
-                return Err(eyre!("unsupported Windows shortcut key: {key}"));
-            }
-        }
-    };
-    Ok(virtual_key)
-}
-
-fn single_character(name: &str) -> Option<char> {
-    let mut characters = name.chars();
-    characters.next().filter(|_| characters.next().is_none())
-}
-
 #[cfg(test)]
 mod tests {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_LCONTROL;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LCONTROL, VK_SPACE};
 
+    use super::key_codes::CAPTURE_NAMED_KEYS;
     use super::*;
 
     mod chords;
@@ -1620,7 +1486,7 @@ mod tests {
 
     #[test]
     fn numpad_pause_and_scroll_lock_round_trip_through_saved_settings() {
-        for (vk, name) in CAPTURE_NAMED_KEYS {
+        for &(vk, name) in CAPTURE_NAMED_KEYS {
             let saved = HotkeyKey::named(name);
             assert_eq!(saved.name(), name);
             assert_eq!(virtual_key(&saved.name()).unwrap(), u32::from(vk), "{name}");
@@ -1769,7 +1635,40 @@ mod tests {
     }
 
     #[test]
-    fn unmodified_letters_are_rejected() {
+    fn a_single_key_starts_and_stops_dictation_without_forwarding_key_events() {
+        let _state = state_lock();
+        for (name, toggle) in [("oem 3", true), ("d", false), ("volume down", true)] {
+            let binding = WindowsHotkey {
+                control: None,
+                windows: None,
+                alt: None,
+                shift: None,
+                key: Some(name.into()),
+            };
+            let vk = virtual_key(name).unwrap();
+            let (mut state, events) = callback_state_value(binding, true);
+            state.trigger_vk = Some(vk);
+            state.capture = CaptureState::new(toggle);
+            *CALLBACK_STATE.lock().unwrap() = Some(state);
+
+            let send = |down, time| process_button(vk, LeftControl::Other, down, time, |_| false);
+            for (down, time) in [(true, 1_000), (true, 1_400), (false, 1_800)] {
+                assert_eq!(send(down, time).disposition, Disposition::Suppress);
+            }
+            assert_eq!(events.try_recv().unwrap().action, HotkeyAction::Start);
+            if toggle {
+                assert!(events.try_recv().is_err());
+                assert_eq!(send(true, 2_500).disposition, Disposition::Suppress);
+                assert_eq!(send(false, 2_800).disposition, Disposition::Suppress);
+            }
+            assert_eq!(events.try_recv().unwrap().action, HotkeyAction::Finish);
+            assert!(events.try_recv().is_err());
+        }
+        CALLBACK_STATE.lock().unwrap().take();
+    }
+
+    #[test]
+    fn unmodified_letters_are_allowed_for_dictation() {
         let binding = WindowsHotkey {
             control: None,
             windows: None,
@@ -1778,6 +1677,7 @@ mod tests {
             key: Some("d".into()),
         };
         assert!(binding.validate().is_err());
+        assert!(binding.validate_dictation().is_ok());
     }
 
     #[test]

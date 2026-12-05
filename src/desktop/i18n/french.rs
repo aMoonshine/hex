@@ -727,6 +727,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Preparing voice commands", "Préparation des commandes vocales"),
     ("Press a shortcut", "Appuyez sur un raccourci"),
     ("Press shortcut", "Appuyez sur le raccourci"),
+    ("Choose one key or a key combination", "Choisissez une touche ou une combinaison de touches"),
     ("Press to start dictating, press again to transcribe", "Appuyez pour commencer à dicter, appuyez à nouveau pour transcrire"),
     ("Re-paste the most recent dictation", "Recoller la dictée la plus récente"),
     (

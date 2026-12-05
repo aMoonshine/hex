@@ -716,6 +716,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Preparing voice commands", "Hangparancsok előkészítése"),
     ("Press a shortcut", "Nyomjon meg egy billentyűparancsot"),
     ("Press shortcut", "Nyomja meg a billentyűparancsot"),
+    ("Choose one key or a key combination", "Válasszon egy billentyűt vagy billentyűkombinációt"),
     ("Press to start dictating, press again to transcribe", "Nyomja meg a diktálás indításához, nyomja meg újra az átíráshoz"),
     ("Re-paste the most recent dictation", "A legutóbbi diktálás újrabeillesztése"),
     ("Start and stop an annotation", "Jegyzet indítása és leállítása"),
