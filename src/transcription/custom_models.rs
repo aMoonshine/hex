@@ -488,6 +488,8 @@ pub enum FallbackReason {
     /// Parakeet Ultra, or an import with K-quant weights, with its Labs
     /// toggle off.
     LabsOff,
+    /// The optional audio.cpp runtime is unavailable on this installation.
+    RuntimeMissing,
 }
 
 /// Why `selection` can't run now, if it can't.
@@ -511,6 +513,8 @@ fn fallback_reason_where(
         TranscriptionModelId::ParakeetUltra => {
             (!crate::labs::parakeet_ultra()).then_some(FallbackReason::LabsOff)
         }
+        TranscriptionModelId::GigaAmV4 => (!super::models::definition(selection.model).available())
+            .then_some(FallbackReason::RuntimeMissing),
         _ => None,
     }
 }

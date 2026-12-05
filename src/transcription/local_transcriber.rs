@@ -7,6 +7,7 @@ use color_eyre::eyre::{Result, WrapErr, eyre};
 use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
 
 use crate::app_settings::TranscriptionDevice;
+use crate::transcription::engine::StreamFeed;
 use crate::transcription::gguf_session::{OfflineGgufSession, output_truncated};
 use crate::transcription::gpu_health;
 use crate::transcription::models::{
@@ -17,8 +18,14 @@ use crate::transcription::{pad_gguf_samples, requires_closing_mark, trailing_sil
 /// A word or segment's start and end (ms from the clip's start) and text.
 pub type TimedSpan = (i64, i64, String);
 
+enum LocalSession {
+    Gguf(Box<OfflineGgufSession>),
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    GigaAm(super::gigaam_v4::Model),
+}
+
 pub struct LocalTranscriber {
-    session: OfflineGgufSession,
+    session: LocalSession,
     selection: TranscriptionSelection,
     options: RunOptions,
     device_label: String,
@@ -384,11 +391,46 @@ impl LocalTranscriber {
         selection: &TranscriptionSelection,
         canceled: &AtomicBool,
     ) -> Result<Self> {
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        if selection.model == TranscriptionModelId::GigaAmV4 {
+            return Self::load_gigaam(selection, canceled);
+        }
         let loaded = Self::load_where(selection, canceled)?;
         gpu_health::set_auto_on_cpu(
             loaded.preference == TranscriptionDevice::Auto && loaded.gpu.is_none(),
         );
         Ok(loaded)
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    fn load_gigaam(selection: &TranscriptionSelection, canceled: &AtomicBool) -> Result<Self> {
+        let definition = validate(selection)?;
+        let path = crate::transcription::models::verify_installed(&definition, canceled)?;
+        let started = Instant::now();
+        let session = super::gigaam_v4::Model::load(&path)?;
+        check_canceled(canceled)?;
+        let mut transcriber = Self {
+            session: LocalSession::GigaAm(session),
+            selection: selection.clone(),
+            options: RunOptions::default(),
+            device_label: "audio.cpp (CPU)".into(),
+            backend: crate::transcription::SpeechBackend {
+                kind: "cpu".into(),
+                device: "audio.cpp".into(),
+                crash_fallback: false,
+            },
+            max_audio_samples: None,
+            finest_timestamps: TimestampKind::Word,
+            gpu: None,
+            preference: device(),
+            warm_ms: 0,
+            gpu_full: false,
+            out_of_memory: None,
+        };
+        transcriber.warm_on_silence()?;
+        check_canceled(canceled)?;
+        transcriber.warm_ms = started.elapsed().as_millis();
+        Ok(transcriber)
     }
 
     fn load_where(selection: &TranscriptionSelection, canceled: &AtomicBool) -> Result<Self> {
@@ -524,7 +566,7 @@ impl LocalTranscriber {
         );
         let session = OfflineGgufSession::new(model)?;
         let mut transcriber = Self {
-            session,
+            session: LocalSession::Gguf(Box::new(session)),
             selection: selection.clone(),
             options,
             device_label,
@@ -555,9 +597,11 @@ impl LocalTranscriber {
             "prewarmed local transcription model"
         );
         check_canceled(canceled)?;
-        transcriber
-            .session
-            .probe_stream(&transcriber.options, &path);
+        match &mut transcriber.session {
+            LocalSession::Gguf(session) => session.probe_stream(&transcriber.options, &path),
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(_) => unreachable!("loaded a transcribe.cpp model"),
+        }
         check_canceled(canceled)?;
         // Warm now, so this times the device rather than its first run's
         // shader compiles.
@@ -573,11 +617,17 @@ impl LocalTranscriber {
     /// that still runs to that cap ran the whole graph on the device, so
     /// that is a warm model, not a failed device.
     fn warm_on_silence(&mut self) -> Result<()> {
-        let run = |this: &mut Self| {
-            this.session
-                .warm(&vec![0.0; PREWARM_SAMPLES], &this.options)
-                .map(drop)
-                .wrap_err("transcription failed")
+        let run = |this: &mut Self| -> Result<()> {
+            let silence = vec![0.0; PREWARM_SAMPLES];
+            match &mut this.session {
+                LocalSession::Gguf(session) => session
+                    .warm(&silence, &this.options)
+                    .map(drop)
+                    .wrap_err("transcription failed")?,
+                #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+                LocalSession::GigaAm(session) => session.transcribe(&silence).map(drop)?,
+            }
+            Ok(())
         };
         let result = match run(self) {
             // A GPU that fails mid-run reloads on the CPU, as a transcript
@@ -597,19 +647,31 @@ impl LocalTranscriber {
         }
     }
 
-    pub(crate) fn stream_options(&self) -> Option<&transcribe_cpp::StreamOptions> {
-        self.session.stream_options()
+    pub(crate) fn can_stream(&self) -> bool {
+        match &self.session {
+            LocalSession::Gguf(session) => session.stream_options().is_some(),
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(_) => std::env::var("HEX_STREAMING").as_deref() != Ok("0"),
+        }
     }
 
     /// Whether this model's family can stream on some device.
     pub(crate) fn supports_streaming(&self) -> bool {
-        self.session.supports_streaming()
+        match &self.session {
+            LocalSession::Gguf(session) => session.supports_streaming(),
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(_) => true,
+        }
     }
 
     /// Re-probes the live stream when Labs › Faster live text or an env
     /// override changed, so the next capture streams with it.
     pub(crate) fn refresh_stream(&mut self) {
-        self.session.refresh_stream(&self.options);
+        match &mut self.session {
+            LocalSession::Gguf(session) => session.refresh_stream(&self.options),
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(_) => (),
+        }
     }
 
     /// Silence a live stream of this model hears before it finalizes, the
@@ -628,7 +690,11 @@ impl LocalTranscriber {
     /// Whether this model streams with Parakeet's buffered chunk menus, whose
     /// first-word timestamp lags its audio.
     pub(crate) fn streams_buffered_parakeet(&mut self) -> bool {
-        self.session.streams_buffered_parakeet()
+        match &mut self.session {
+            LocalSession::Gguf(session) => session.streams_buffered_parakeet(),
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(_) => false,
+        }
     }
 
     /// The model this transcriber was loaded for.
@@ -638,12 +704,20 @@ impl LocalTranscriber {
 
     pub(crate) fn with_stream<R>(
         &mut self,
-        stream_options: &transcribe_cpp::StreamOptions,
         cancel: &transcribe_cpp::CancelToken,
-        drive: impl FnOnce(&mut transcribe_cpp::Stream<'_>) -> R,
-    ) -> transcribe_cpp::Result<R> {
-        self.session
-            .with_stream(&self.options, stream_options, cancel, drive)
+        drive: impl FnOnce(&mut dyn StreamFeed) -> R,
+    ) -> Result<R> {
+        match &mut self.session {
+            LocalSession::Gguf(session) => {
+                let options = session
+                    .stream_options()
+                    .cloned()
+                    .ok_or_else(|| eyre!("the local model cannot stream"))?;
+                Ok(session.with_stream(&self.options, &options, cancel, |stream| drive(stream))?)
+            }
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(session) => Ok(drive(&mut session.stream(cancel)?)),
+        }
     }
 
     /// The selection this model was loaded for, so the transcription engine
@@ -665,7 +739,12 @@ impl LocalTranscriber {
     /// Brings an idle model's weights back before audio arrives, as loading
     /// does; a model that ran recently is already warm.
     pub(crate) fn prewarm(&mut self) -> Result<()> {
-        if self.session.ran_recently() {
+        let warm = match &self.session {
+            LocalSession::Gguf(session) => session.ran_recently(),
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(_) => true, // Stays resident until the slot parks it.
+        };
+        if warm {
             return Ok(());
         }
         self.warm_on_silence()
@@ -691,14 +770,17 @@ impl LocalTranscriber {
             timestamps: self.finest_timestamps,
             ..self.options.clone()
         };
-        match self
-            .session
-            .transcribe_chunked_timed(&samples, &options, self.max_audio_samples)
-        {
+        let run = |this: &mut Self| match &mut this.session {
+            LocalSession::Gguf(session) => {
+                session.transcribe_chunked_timed(&samples, &options, this.max_audio_samples)
+            }
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(session) => session.transcribe(&samples),
+        };
+        match run(self) {
             Err(error) if self.gpu_failed(&error) => {
                 self.recover_on_cpu(&error)?;
-                self.session
-                    .transcribe_chunked_timed(&samples, &options, self.max_audio_samples)
+                run(self)
             }
             result => result,
         }
@@ -850,6 +932,11 @@ impl LocalTranscriber {
     ) -> Result<crate::transcription::transcript::Transcript> {
         use crate::transcription::gguf_session::{chunk_ranges, sample_offset_ms};
         use crate::transcription::transcript::TranscriptSegment;
+        let session = match &mut self.session {
+            LocalSession::Gguf(session) => session,
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(session) => return session.transcribe(samples),
+        };
         const CHUNK: usize = 30 * 16_000;
         let chunk = self.max_audio_samples.map_or(CHUNK, |max| max.min(CHUNK));
         let options = RunOptions {
@@ -875,8 +962,7 @@ impl LocalTranscriber {
             if crate::transcription::speech_detector::holds_no_speech(piece) {
                 continue;
             }
-            let transcript = self
-                .session
+            let transcript = session
                 .run(piece, &options)
                 .wrap_err("transcription failed")?;
             let text = transcript.text.trim();
@@ -901,9 +987,12 @@ impl LocalTranscriber {
     }
 
     pub fn transcribe(&mut self, samples: &[f32]) -> Result<String> {
-        let run = |this: &mut Self| {
-            this.session
-                .transcribe_chunked(samples, &this.options, this.max_audio_samples)
+        let run = |this: &mut Self| match &mut this.session {
+            LocalSession::Gguf(session) => {
+                session.transcribe_chunked(samples, &this.options, this.max_audio_samples)
+            }
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            LocalSession::GigaAm(session) => session.transcribe(samples).map(|result| result.text),
         };
         match run(self) {
             Err(error) if self.gpu_failed(&error) => {

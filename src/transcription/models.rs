@@ -46,6 +46,7 @@ pub enum TranscriptionModelId {
     ParakeetUltra,
     Nemotron35Asr,
     GigaAmV3,
+    GigaAmV4,
     NbWhisperMedium,
     KbWhisperMedium,
     GraniteSpeech5,
@@ -86,6 +87,7 @@ impl TranscriptionModelId {
             Self::ParakeetUltra => "parakeet_ultra",
             Self::Nemotron35Asr => "nemotron_3_5_asr",
             Self::GigaAmV3 => "gigaam_v3",
+            Self::GigaAmV4 => "gigaam_v4",
             Self::NbWhisperMedium => "nb_whisper_medium",
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
@@ -102,7 +104,7 @@ impl TranscriptionModelId {
     /// saved choice of one stays saved while it can't run, and the listener
     /// runs a fallback (`custom_models::runnable`).
     pub const fn is_labs_gated(self) -> bool {
-        matches!(self, Self::Custom(_) | Self::ParakeetUltra)
+        matches!(self, Self::Custom(_) | Self::ParakeetUltra | Self::GigaAmV4)
     }
 }
 
@@ -128,6 +130,7 @@ impl FromStr for TranscriptionModelId {
             "parakeet_ultra" => Ok(Self::ParakeetUltra),
             "nemotron_3_5_asr" => Ok(Self::Nemotron35Asr),
             "gigaam_v3" => Ok(Self::GigaAmV3),
+            "gigaam_v4" => Ok(Self::GigaAmV4),
             "nb_whisper_medium" => Ok(Self::NbWhisperMedium),
             "kb_whisper_medium" => Ok(Self::KbWhisperMedium),
             "granite_speech_5" => Ok(Self::GraniteSpeech5),
@@ -1351,6 +1354,23 @@ mod tests {
     }
 
     #[test]
+    fn gigaam_v4_catalog_download_pins_the_streaming_weights() {
+        let model = definition(TranscriptionModelId::GigaAmV4);
+        assert_eq!(model.name, "GigaAM v4 Streaming");
+        assert!(model.supports_language("ru"));
+        let ModelRuntime::Gguf(artifact) = &model.runtime else {
+            panic!("the GigaAM v4 catalog model must be a downloadable GGUF");
+        };
+        assert_eq!(artifact.local_name(), "gigaam-v4-rnnt-q8_0.gguf");
+        assert_eq!(artifact.bytes, 270_912_032);
+        assert_eq!(artifact.architecture, "audiocpp");
+        assert_eq!(
+            artifact.download_url_from("https://huggingface.co"),
+            "https://huggingface.co/amx-community/GigaAM-v4-GGUF/resolve/c5e7b669ab9a1fcddbd9d131b6e3dd2729f5c820/gigaam-v4-rnnt-q8_0.gguf"
+        );
+    }
+
+    #[test]
     fn gguf_artifacts_are_q8_0_for_the_vulkan_shader_subset() {
         // Q8_0 GGUFs hold only f32, f16, and q8_0 tensors, and the National
         // Libraries' Whisper files (NB-Whisper, KB-Whisper) q5_0 too: the
@@ -1361,7 +1381,12 @@ mod tests {
             if let ModelRuntime::Gguf(artifact) = &model.runtime {
                 assert!(
                     artifact.filename.ends_with("-Q8_0.gguf")
-                        || artifact.filename == "ggml-model-q5_0.bin",
+                        || artifact.filename == "ggml-model-q5_0.bin"
+                        // This format is loaded by the separate CPU runtime,
+                        // so its lowercase filename is outside Vulkan's set.
+                        || (model.id == TranscriptionModelId::GigaAmV4
+                            && artifact.architecture == "audiocpp"
+                            && artifact.filename == "gigaam-v4-rnnt-q8_0.gguf"),
                     "{} needs its tensor types in GGML_VULKAN_SHADER_TYPES",
                     artifact.filename
                 );
@@ -1408,11 +1433,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_streaming_parakeet_artifacts_are_marked_streaming() {
+    fn catalog_marks_the_native_streaming_artifacts() {
         // transcribe.cpp advertises streaming for Parakeet's chunked-attention
         // (Unified English) and cache-aware (Nemotron 3.5) variants; Whisper,
         // Qwen3-ASR, SenseVoice, Cohere, and the offline TDT checkpoints
-        // transcribe whole clips.
+        // transcribe whole clips. GigaAM v4 streams through audio.cpp.
         let streaming = MODELS
             .iter()
             .filter(|model| model.streams)
@@ -1423,7 +1448,11 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             streaming,
-            ["unified-en-0.6b", "nemotron-3.5-asr-streaming-0.6b"]
+            [
+                "unified-en-0.6b",
+                "nemotron-3.5-asr-streaming-0.6b",
+                "gigaam-v4-rnnt"
+            ]
         );
     }
 
@@ -1485,6 +1514,7 @@ mod tests {
             (TranscriptionModelId::ParakeetUltra, "parakeet_ultra"),
             (TranscriptionModelId::Nemotron35Asr, "nemotron_3_5_asr"),
             (TranscriptionModelId::GigaAmV3, "gigaam_v3"),
+            (TranscriptionModelId::GigaAmV4, "gigaam_v4"),
             (TranscriptionModelId::NbWhisperMedium, "nb_whisper_medium"),
             (TranscriptionModelId::KbWhisperMedium, "kb_whisper_medium"),
             (TranscriptionModelId::AppleSpeech, "apple_speech"),
