@@ -304,6 +304,15 @@ pub fn audio_dir() -> Option<PathBuf> {
     dirs::audio_dir()
 }
 
+/// Open a file chooser inside the portable profile when it exists.
+pub(crate) fn file_dialog_dir(default: fn() -> Option<PathBuf>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Some(profile) = portable::profile() {
+        return Some(profile);
+    }
+    default()
+}
+
 fn user_config_dir_in(home: &std::path::Path, test_build: bool) -> PathBuf {
     home.join(".config")
         .join(if test_build { "hex-test" } else { "hex" })

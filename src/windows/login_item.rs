@@ -1,5 +1,5 @@
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use color_eyre::eyre::{Result, WrapErr};
 use winreg::RegKey;
@@ -50,7 +50,7 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
     }
 }
 
-fn current_executable() -> Result<std::path::PathBuf> {
+fn current_executable() -> Result<PathBuf> {
     std::env::current_exe().wrap_err("could not locate the Hex executable")
 }
 
@@ -81,14 +81,23 @@ fn set_portable_enabled(
     let (key, _) = root
         .create_subkey(run_key)
         .wrap_err("could not open Windows startup applications")?;
-    key.set_value(name, &portable_command(executable))
+    key.set_value(name, &portable_command(executable)?)
         .wrap_err("could not register portable Hex to launch at login")
 }
 
 // Each portable location owns one value alongside the installed app and other copies.
 fn portable_value_name(executable: &Path) -> String {
     use sha2::{Digest, Sha256};
-    let path = executable.to_string_lossy().to_lowercase();
+    let canonical = executable
+        .canonicalize()
+        .unwrap_or_else(|_| executable.into());
+    let path = canonical.to_string_lossy().to_lowercase();
+    // Keep the existing registration name for a regular drive or UNC path.
+    let path = if let Some(unc) = path.strip_prefix(r"\\?\unc\") {
+        format!(r"\\{unc}")
+    } else {
+        path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
+    };
     let digest = Sha256::digest(path.as_bytes());
     let hash: String = digest[..8]
         .iter()
@@ -97,13 +106,47 @@ fn portable_value_name(executable: &Path) -> String {
     format!("Hex Portable {hash}")
 }
 
-fn portable_command(executable: &Path) -> String {
+fn portable_command(executable: &Path) -> Result<String> {
     let launcher = executable.with_file_name("Start-Hex.vbs");
     if launcher.is_file() {
-        format!(r#"wscript.exe "{}" --hidden"#, launcher.display())
+        let wscript = system_script_host()?;
+        Ok(format!(
+            r#""{}" "{}" --hidden"#,
+            wscript.display(),
+            launcher.display()
+        ))
     } else {
-        format!(r#""{}" --hidden"#, executable.display())
+        Ok(format!(r#""{}" --hidden"#, executable.display()))
     }
+}
+
+fn system_script_host() -> Result<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+    let mut buffer = [0; 260];
+    // SAFETY: the OS writes at most the supplied number of UTF-16 code units.
+    let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    color_eyre::eyre::ensure!(
+        (1..buffer.len()).contains(&length),
+        "could not locate the Windows system directory"
+    );
+    Ok(PathBuf::from(OsString::from_wide(&buffer[..length])).join("wscript.exe"))
+}
+
+fn refresh_portable_registration() -> Result<()> {
+    let executable = current_executable()?;
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    let name = portable_value_name(&executable);
+    if !registration_exists(&user, RUN_KEY, &name)? {
+        return Ok(());
+    }
+    let key = user.open_subkey_with_flags(RUN_KEY, KEY_READ | KEY_WRITE)?;
+    let command = portable_command(&executable)?;
+    if key.get_value::<String, _>(&name)? != command {
+        key.set_value(&name, &command)?;
+    }
+    Ok(())
 }
 
 /// Rewrite an existing startup registration to a new executable, e.g.
@@ -127,7 +170,7 @@ pub fn repoint(executable: &Path) -> Result<()> {
 /// are.
 pub fn follow_current_version() -> Result<()> {
     if crate::app_paths::portable::active() {
-        return Ok(());
+        return refresh_portable_registration();
     }
     let current_user = RegKey::predef(HKEY_CURRENT_USER);
     let key = match current_user.open_subkey_with_flags(RUN_KEY, KEY_READ) {
@@ -215,9 +258,12 @@ mod tests {
         std::fs::create_dir(&folder)?;
         let executable = folder.join("hex.exe");
         let script = folder.join("Start-Hex.vbs");
+        std::fs::write(&executable, "")?;
+        std::fs::create_dir(folder.join("alias"))?;
         let other = portable_value_name(&folder.join(r"other\hex.exe"));
         let name = portable_value_name(&executable);
         assert_ne!(name, other);
+        assert_eq!(name, portable_value_name(&folder.join(r"alias\..\hex.exe")));
 
         let user = RegKey::predef(HKEY_CURRENT_USER);
         let run_key = format!(r"Software\HexStartupTest-{id}");
@@ -237,7 +283,11 @@ mod tests {
             set_portable_enabled(&user, &run_key, &executable, true)?;
             assert_eq!(
                 key.get_value::<String, _>(&name)?,
-                format!(r#"wscript.exe "{}" --hidden"#, script.display())
+                format!(
+                    r#""{}" "{}" --hidden"#,
+                    system_script_host()?.display(),
+                    script.display()
+                )
             );
             std::fs::remove_file(script)?;
             assert!(registration_exists(&user, &run_key, &name)?);
@@ -250,6 +300,8 @@ mod tests {
             Ok(())
         })();
         user.delete_subkey(&run_key)?;
+        std::fs::remove_file(executable)?;
+        std::fs::remove_dir(folder.join("alias"))?;
         std::fs::remove_dir(&folder)?;
         result
     }

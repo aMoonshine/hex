@@ -55,7 +55,11 @@ pub(crate) fn active() -> bool {
     PORTABLE.get().is_some()
 }
 
-/// Set the process paths before CLI dispatch, profile lookup or worker startup.
+pub(super) fn profile() -> Option<PathBuf> {
+    PORTABLE.get().map(|paths| paths.profile.clone())
+}
+
+/// Set the process paths after parsing and before dispatch or worker startup.
 pub(crate) fn initialize() -> Result<()> {
     let executable = std::env::current_exe().wrap_err("could not locate hex.exe")?;
     let Some(paths) = Paths::beside(&executable)? else {

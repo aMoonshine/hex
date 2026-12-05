@@ -187,7 +187,7 @@ fn choose(ui: &mut Ui) {
                     extensions: &["*"],
                 },
             ]),
-            directory: dirs::download_dir(),
+            directory: crate::app_paths::file_dialog_dir(crate::app_paths::downloads_dir),
         },
         wake(ui.modes.waker.clone()),
     ));
@@ -290,6 +290,19 @@ pub(super) fn status_note(model: &ModelDefinition) -> Option<String> {
 pub(super) fn selection_notice(ui: &Ui) -> Option<String> {
     let model = crate::transcription::models::definition(ui.settings.transcription.model);
     let fallback = &crate::transcription::models::definition(custom_models::fallback().model).name;
+    if model.id == TranscriptionModelId::GigaAmV4
+        && custom_models::fallback_reason(&ui.settings.transcription)
+            == Some(custom_models::FallbackReason::RuntimeMissing)
+    {
+        return Some(tr_named(
+            "{model} needs {runtime}, so Hex uses {fallback} until you restore it or choose another model",
+            &[
+                ("model", model.name.as_ref()),
+                ("runtime", "audiocpp.dll"),
+                ("fallback", fallback),
+            ],
+        ));
+    }
     if model.id == TranscriptionModelId::ParakeetUltra && !model.available() {
         return Some(tr_named(
             "{model} needs Labs › Parakeet Ultra, so Hex uses {fallback} until you turn it on or choose another model",

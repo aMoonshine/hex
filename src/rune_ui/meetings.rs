@@ -616,7 +616,7 @@ fn choose_import(ui: &mut Ui) {
                 label: tr("Audio files").into(),
                 extensions: &["wav", "m4a", "mp3", "aiff", "aif", "caf"],
             }]),
-            directory: dirs::audio_dir(),
+            directory: crate::app_paths::file_dialog_dir(crate::app_paths::audio_dir),
         },
         wake,
     ));

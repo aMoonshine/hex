@@ -55,6 +55,22 @@ struct Cli {
     command: Option<Command>,
 }
 
+impl Cli {
+    fn into_command(self) -> Command {
+        match self.command {
+            Some(Command::App { hidden, rune_args }) => Command::App {
+                hidden: self.hidden || hidden,
+                rune_args,
+            },
+            Some(command) => command,
+            None => Command::App {
+                hidden: self.hidden,
+                rune_args: Vec::new(),
+            },
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     #[command(flatten)]
@@ -153,13 +169,14 @@ pub(crate) fn restrict_dll_search() -> std::io::Result<()> {
 }
 
 pub fn run(shutdown: &'static AtomicBool) -> Result<()> {
-    color_eyre::install()?;
     // Parse first so `--version` and `--help` exit without creating app data.
-    let cli = Cli::parse();
-    let command = cli.command.unwrap_or(Command::App {
-        hidden: cli.hidden,
-        rune_args: Vec::new(),
-    });
+    let command = Cli::parse().into_command();
+    crate::app_paths::portable::initialize()?;
+    color_eyre::install()?;
+    vulkan::check();
+    gpu_fallback::choose();
+    #[cfg(target_arch = "x86_64")]
+    crate::transcription::cpu_floor::require();
     // Control and read commands talk to the running Hex or read files: no
     // log, lock, or Hex of their own.
     if let Command::Control(command) = command {
@@ -594,13 +611,20 @@ mod tests {
 
     #[test]
     fn a_portable_login_command_can_start_hidden_without_a_subcommand() {
-        let cli = Cli::try_parse_from(["hex", "--hidden"]).unwrap();
-        assert!(cli.hidden);
-        assert!(cli.command.is_none());
-        let cli = Cli::try_parse_from(["hex", "app", "--hidden"]).unwrap();
+        for args in [
+            &["hex", "--hidden"][..],
+            &["hex", "--hidden", "app"],
+            &["hex", "app", "--hidden"],
+            &["hex", "--hidden", "app", "--hidden"],
+        ] {
+            assert!(matches!(
+                Cli::try_parse_from(args).unwrap().into_command(),
+                Command::App { hidden: true, .. }
+            ));
+        }
         assert!(matches!(
-            cli.command,
-            Some(Command::App { hidden: true, .. })
+            Cli::try_parse_from(["hex", "app"]).unwrap().into_command(),
+            Command::App { hidden: false, .. }
         ));
     }
 

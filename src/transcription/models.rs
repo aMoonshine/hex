@@ -104,7 +104,7 @@ impl TranscriptionModelId {
     /// saved choice of one stays saved while it can't run, and the listener
     /// runs a fallback (`custom_models::runnable`).
     pub const fn is_labs_gated(self) -> bool {
-        matches!(self, Self::Custom(_) | Self::ParakeetUltra | Self::GigaAmV4)
+        matches!(self, Self::Custom(_) | Self::ParakeetUltra)
     }
 }
 
@@ -399,6 +399,17 @@ pub(crate) fn known_language(language: &str) -> Option<&'static str> {
 /// import with a known language, kept while it is missing, changed, or off
 /// so the choice survives until it is fixed ([`super::custom_models::runnable`]).
 pub fn validate_saved(selection: &TranscriptionSelection) -> Result<()> {
+    if selection.model == TranscriptionModelId::GigaAmV4 {
+        // Keep the user's choice if the optional runtime is missing, while
+        // still rejecting a language this model cannot recognize.
+        if !definition(selection.model).supports_language(&selection.language) {
+            bail!(
+                "GigaAM v4 does not support {}",
+                language_name(&selection.language)
+            );
+        }
+        return Ok(());
+    }
     if selection.model.is_labs_gated() {
         if !is_known_language(&selection.language) {
             bail!("unsupported transcription language: {}", selection.language);
@@ -1391,6 +1402,26 @@ mod tests {
         assert_eq!(
             artifact.download_url_from("https://huggingface.co"),
             "https://huggingface.co/amx-community/GigaAM-v4-GGUF/resolve/c5e7b669ab9a1fcddbd9d131b6e3dd2729f5c820/gigaam-v4-rnnt-q8_0.gguf"
+        );
+    }
+
+    #[test]
+    fn a_saved_gigaam_v4_choice_is_independent_of_runtime_availability() {
+        let model = TranscriptionModelId::GigaAmV4;
+        assert!(!model.is_labs_gated());
+        assert!(
+            validate_saved(&TranscriptionSelection {
+                model,
+                language: "ru".into()
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_saved(&TranscriptionSelection {
+                model,
+                language: "en".into()
+            })
+            .is_err()
         );
     }
 

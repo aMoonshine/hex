@@ -430,6 +430,7 @@ impl LocalTranscriber {
         transcriber.warm_on_silence()?;
         check_canceled(canceled)?;
         transcriber.warm_ms = started.elapsed().as_millis();
+        gpu_health::set_auto_on_cpu(false);
         Ok(transcriber)
     }
 

@@ -748,6 +748,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Set up", "Настроить"),
     ("Shortcut mode", "Режим сочетания клавиш"),
     ("Hotkey mode", "Режим клавиши"),
+    ("{model} needs {runtime}, so Hex uses {fallback} until you restore it or choose another model", "Для {model} нужен файл {runtime}. Hex будет использовать {fallback}, пока вы не вернёте файл или не выберете другую модель."),
     ("Show Dock icon", "Показывать значок в Dock"),
     ("Update channel", "Канал обновлений"),
     ("Stable", "Стабильный"),
