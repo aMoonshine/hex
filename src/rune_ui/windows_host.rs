@@ -287,6 +287,9 @@ pub(super) fn focused_application_known() -> bool {
 
 /// The current-user Run key is the source of truth, never `settings.json`.
 pub(super) fn launch_at_login() -> Option<Result<bool, String>> {
+    if crate::app_paths::portable::active() {
+        return None;
+    }
     Some(crate::windows::login_item::is_enabled().map_err(|error| format!("{error:#}")))
 }
 
