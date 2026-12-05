@@ -12,13 +12,13 @@ use std::sync::Arc;
 
 use super::artifacts::{
     COHERE_ARTIFACT, COHERE_LANGUAGES, FLUID_SPEECH_PRO_ARTIFACT, GIGAAM_V3_E2E_RNNT_ARTIFACT,
-    GRANITE_SPEECH_5_ARTIFACT, GRANITE_SPEECH_5_LANGUAGES, IVRIT_WHISPER_ARTIFACT,
-    KB_WHISPER_MEDIUM_ARTIFACT, NB_WHISPER_MEDIUM_ARTIFACT, NEMOTRON_3_5_ASR_ARTIFACT,
-    NEMOTRON_3_5_LANGUAGES, NEMOTRON_3_5_LOCALES, ORUKEET_ARTIFACT, PARAKEET_ULTRA_ARTIFACT,
-    PARAKEET_UNIFIED_ENGLISH_ARTIFACT, PARAKEET_V2_ARTIFACT, PARAKEET_V3_ARTIFACT,
-    PARAKEET_V3_LANGUAGES, QWEN_1_7B_ARTIFACT, QWEN_ARTIFACT, QWEN_LANGUAGES, QWENCLEO_ARTIFACT,
-    SENSEVOICE_ARTIFACT, UNDERDOG_BARK_3_CLEAN_ARTIFACT, UNDERDOG_BARK_3_PRO_ARTIFACT,
-    WHISPER_ARTIFACT,
+    GIGAAM_V4_ARTIFACT, GRANITE_SPEECH_5_ARTIFACT, GRANITE_SPEECH_5_LANGUAGES,
+    IVRIT_WHISPER_ARTIFACT, KB_WHISPER_MEDIUM_ARTIFACT, NB_WHISPER_MEDIUM_ARTIFACT,
+    NEMOTRON_3_5_ASR_ARTIFACT, NEMOTRON_3_5_LANGUAGES, NEMOTRON_3_5_LOCALES, ORUKEET_ARTIFACT,
+    PARAKEET_ULTRA_ARTIFACT, PARAKEET_UNIFIED_ENGLISH_ARTIFACT, PARAKEET_V2_ARTIFACT,
+    PARAKEET_V3_ARTIFACT, PARAKEET_V3_LANGUAGES, QWEN_1_7B_ARTIFACT, QWEN_ARTIFACT, QWEN_LANGUAGES,
+    QWENCLEO_ARTIFACT, SENSEVOICE_ARTIFACT, UNDERDOG_BARK_3_CLEAN_ARTIFACT,
+    UNDERDOG_BARK_3_PRO_ARTIFACT, WHISPER_ARTIFACT,
 };
 use super::languages::LANGUAGES;
 use super::models::TranscriptionModelId;
@@ -150,6 +150,12 @@ impl ModelDefinition {
                     && (!super::custom_models::uses_k_quants(id) || k_quants)
             }
             (ModelRuntime::Gguf(_), TranscriptionModelId::ParakeetUltra) => parakeet_ultra,
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            (ModelRuntime::Gguf(_), TranscriptionModelId::GigaAmV4) => {
+                super::gigaam_v4::available()
+            }
+            #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+            (ModelRuntime::Gguf(_), TranscriptionModelId::GigaAmV4) => false,
             (ModelRuntime::Gguf(_), _) => true,
         }
     }
@@ -531,6 +537,17 @@ pub const MODELS: &[ModelDefinition] = &[
         runtime: gguf(&GIGAAM_V3_E2E_RNNT_ARTIFACT),
         languages: languages(&["ru"]),
         // Russian only: it has no language input.
+        accepts_language_hint: false,
+        supports_language_detection: false,
+    },
+    ModelDefinition {
+        id: TranscriptionModelId::GigaAmV4,
+        name: text("GigaAM v4 Streaming"),
+        realtime: "",
+        word_error_rate: None,
+        streams: true,
+        runtime: gguf(&GIGAAM_V4_ARTIFACT),
+        languages: languages(&["ru"]),
         accepts_language_hint: false,
         supports_language_detection: false,
     },

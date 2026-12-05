@@ -234,6 +234,7 @@ pub(super) fn blurb(def: &ModelDefinition) -> &'static str {
         M::UnderdogBark3Pro => tr("Parakeet, tuned for fewer wrong words in English"),
         M::UnderdogBark3Clean => tr("English, with the ums and uhs taken out"),
         M::Nemotron35Asr => tr("Writes while you talk, in 27 languages"),
+        M::GigaAmV4 => tr("Writes while you talk, so the text is ready when you let go"),
         M::GigaAmV3 => tr("Russian, with punctuation. A small download"),
         M::NbWhisperMedium => tr("Whisper, tuned for Norwegian by its National Library"),
         M::KbWhisperMedium => tr("Whisper, tuned for Swedish by its National Library"),

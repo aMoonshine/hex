@@ -232,6 +232,17 @@ pub(super) const GIGAAM_V3_E2E_RNNT_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "gigaam",
     variant: Cow::Borrowed("gigaam-v3-e2e-rnnt"),
 };
+// ai-sage GigaAM v4 RNN-T, converted for audio.cpp's native streaming runtime.
+pub(super) const GIGAAM_V4_ARTIFACT: GgufArtifact = GgufArtifact {
+    filename: Cow::Borrowed("gigaam-v4-rnnt-q8_0.gguf"),
+    stored_as: None,
+    revision: "c5e7b669ab9a1fcddbd9d131b6e3dd2729f5c820",
+    repository: "amx-community/GigaAM-v4-GGUF",
+    bytes: 270_912_032,
+    sha256: Cow::Borrowed("14ad051b9e61a732aca2b7de8466553a64a6d6749341f2440cc5afa59c4ebe53"),
+    architecture: "audiocpp",
+    variant: Cow::Borrowed("gigaam-v4-rnnt"),
+};
 // The National Library of Norway's NB-Whisper Medium (Apache-2.0), a
 // Whisper medium fine-tune for Norwegian: NbAiLab's own whisper.cpp Q5_0
 // file at nb-whisper-medium 0ed074d5, which transcribe.cpp loads as Whisper.

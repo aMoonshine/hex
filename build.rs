@@ -46,7 +46,18 @@ fn main() {
                         PathBuf::from(sdk).join("Lib").display()
                     );
                 }
-                println!("cargo:rustc-link-arg=/DELAYLOAD:vulkan-1.dll");
+                if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+                    println!("cargo:rustc-link-arg=-Wl,--delayload=vulkan-1.dll");
+                    // LLVM-mingw uses libc++ instead of libstdc++. The native
+                    // transcribe.cpp manifest does not name its C++ runtime.
+                    println!("cargo:rerun-if-env-changed=CXXSTDLIB");
+                    if std::env::var("CXXSTDLIB").as_deref() == Ok("c++") {
+                        println!("cargo:rustc-link-lib=dylib=c++");
+                        println!("cargo:rustc-link-lib=dylib=unwind");
+                    }
+                } else {
+                    println!("cargo:rustc-link-arg=/DELAYLOAD:vulkan-1.dll");
+                }
                 println!("cargo:rustc-link-lib=delayimp");
             }
             #[cfg(windows)]

@@ -17,6 +17,8 @@ pub(crate) mod found_models;
 pub(crate) mod gguf_header;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub(crate) mod gguf_session;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod gigaam_v4;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod gpu_health;
 pub(crate) mod hf_endpoint;
@@ -277,11 +279,10 @@ impl WarmTranscriber {
         }
     }
 
-    /// Stream options of the warm model, when it can stream on its device.
-    pub(crate) fn stream_options(&self) -> Option<&transcribe_cpp::StreamOptions> {
+    pub(crate) fn can_stream(&self) -> bool {
         match &self.active {
-            Some(Transcriber::Gguf(model)) => model.stream_options(),
-            _ => None,
+            Some(Transcriber::Gguf(model)) => model.stream_options().is_some(),
+            _ => false,
         }
     }
 
@@ -303,14 +304,18 @@ impl WarmTranscriber {
 
     pub(crate) fn with_stream<R>(
         &mut self,
-        stream_options: &transcribe_cpp::StreamOptions,
         cancel: &transcribe_cpp::CancelToken,
-        drive: impl FnOnce(&mut transcribe_cpp::Stream<'_>) -> R,
-    ) -> transcribe_cpp::Result<R> {
+        drive: impl FnOnce(&mut dyn engine::StreamFeed) -> R,
+    ) -> Result<R> {
         match &mut self.active {
-            Some(Transcriber::Gguf(model)) => model.with_stream(stream_options, cancel, drive),
-            _ => Err(transcribe_cpp::Error::NotImplemented(
-                "the active transcriber cannot stream".into(),
+            Some(Transcriber::Gguf(model)) => {
+                let options = model.stream_options().cloned().ok_or_else(|| {
+                    color_eyre::eyre::eyre!("the active transcriber cannot stream")
+                })?;
+                Ok(model.with_stream(&options, cancel, |stream| drive(stream))?)
+            }
+            _ => Err(color_eyre::eyre::eyre!(
+                "the active transcriber cannot stream"
             )),
         }
     }
