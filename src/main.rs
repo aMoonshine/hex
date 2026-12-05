@@ -756,6 +756,7 @@ fn main() -> Result<()> {
     if let Err(error) = dll_search {
         eprintln!("hex: SetDefaultDllDirectories failed: {error}");
     }
+    app_paths::portable::initialize()?;
     if let Some(result) = dictation::cleanup::cleanup_eval::try_run() {
         return result;
     }
