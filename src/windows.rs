@@ -395,6 +395,7 @@ fn stream_bench(wav: &Path, speed: f64, selection: &TranscriptionSelection) -> R
     let samples = crate::transcription::local_transcriber::read_wav_for_parakeet(wav)?;
     let audio_ms = samples.len() / 16;
     let mut transcriber = LocalTranscriber::load(selection)?;
+    println!("device\t{}", transcriber.device_label());
     // A warm app has already run inputs of this size; exclude first-run setup.
     transcriber.transcribe(&samples)?;
     let started = Instant::now();

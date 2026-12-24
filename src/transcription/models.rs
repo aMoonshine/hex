@@ -1460,8 +1460,7 @@ mod tests {
                 assert!(
                     artifact.filename.ends_with("-Q8_0.gguf")
                         || artifact.filename == "ggml-model-q5_0.bin"
-                        // This format is loaded by the separate CPU runtime,
-                        // so its lowercase filename is outside Vulkan's set.
+                        // audio.cpp builds its own shaders for this format.
                         || (model.id == TranscriptionModelId::GigaAmV4
                             && artifact.architecture == "audiocpp"
                             && artifact.filename == "gigaam-v4-rnnt-q8_0.gguf"),

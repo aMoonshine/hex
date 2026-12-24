@@ -425,10 +425,6 @@ impl LocalTranscriber {
         selection: &TranscriptionSelection,
         canceled: &AtomicBool,
     ) -> Result<Self> {
-        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-        if selection.model == TranscriptionModelId::GigaAmV4 {
-            return Self::load_gigaam(selection, canceled);
-        }
         let loaded = Self::load_where(selection, canceled)?;
         gpu_health::set_auto_on_cpu(
             loaded.preference == TranscriptionDevice::Auto && loaded.gpu.is_none(),
@@ -437,26 +433,51 @@ impl LocalTranscriber {
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    fn load_gigaam(selection: &TranscriptionSelection, canceled: &AtomicBool) -> Result<Self> {
+    fn load_gigaam(
+        selection: &TranscriptionSelection,
+        gpu: Option<transcribe_cpp::Device>,
+        preference: TranscriptionDevice,
+        canceled: &AtomicBool,
+    ) -> Result<Self> {
         let definition = validate(selection)?;
         let path = crate::transcription::models::verify_installed(&definition, canceled)?;
         let started = Instant::now();
-        let session = super::gigaam_v4::Model::load(&path)?;
+        // audio.cpp counts devices within the Vulkan backend, not across ggml.
+        let vulkan_device = gpu
+            .as_ref()
+            .map(|target| {
+                transcribe_cpp::devices()
+                    .iter()
+                    .filter(|device| device.kind == "vulkan")
+                    .position(|device| device == target)
+                    .ok_or_else(|| eyre!("GigaAM Vulkan device no longer available"))
+                    .and_then(|index| i32::try_from(index).map_err(Into::into))
+            })
+            .transpose()?;
+        let session = super::gigaam_v4::Model::load(&path, vulkan_device)?;
         check_canceled(canceled)?;
+        let (device_label, kind, device) = match &gpu {
+            Some(gpu) => (
+                format!("audio.cpp (Vulkan) {}", gpu.description),
+                "vulkan",
+                gpu.description.clone(),
+            ),
+            None => ("audio.cpp (CPU)".into(), "cpu", "audio.cpp".into()),
+        };
         let mut transcriber = Self {
             session: LocalSession::GigaAm(session),
             selection: selection.clone(),
             options: RunOptions::default(),
-            device_label: "audio.cpp (CPU)".into(),
+            device_label,
             backend: crate::transcription::SpeechBackend {
-                kind: "cpu".into(),
-                device: "audio.cpp".into(),
-                crash_fallback: false,
+                kind: kind.into(),
+                device,
+                crash_fallback: gpu_health::crash_fallback(),
             },
             max_audio_samples: None,
             finest_timestamps: TimestampKind::Word,
-            gpu: None,
-            preference: device(),
+            gpu,
+            preference,
             warm_ms: 0,
             gpu_full: false,
             out_of_memory: None,
@@ -464,18 +485,39 @@ impl LocalTranscriber {
         transcriber.warm_on_silence()?;
         check_canceled(canceled)?;
         transcriber.warm_ms = started.elapsed().as_millis();
-        gpu_health::set_auto_on_cpu(false);
         Ok(transcriber)
     }
 
     fn load_where(selection: &TranscriptionSelection, canceled: &AtomicBool) -> Result<Self> {
         check_canceled(canceled)?;
-        let backend = init_backends()?;
         let preference = device();
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        let preference = if selection.model == TranscriptionModelId::GigaAmV4 {
+            // Standalone model check and stream-bench may not have applied settings.
+            let choice = chosen_device();
+            if choice == TranscriptionDevice::Cpu || !super::gigaam_v4::vulkan_available() {
+                return Self::load_gigaam(selection, None, choice, canceled);
+            }
+            choice
+        } else {
+            preference
+        };
+        let backend = init_backends()?;
         if backend == Backend::Cpu || preference == TranscriptionDevice::Cpu {
             return Self::load_on(selection, Backend::Cpu, None, preference, canceled);
         }
         let gpus = gpu_health::gpus();
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        let gpus = if selection.model == TranscriptionModelId::GigaAmV4 {
+            let mut vulkan = gpus;
+            vulkan.retain(|gpu| gpu.kind == "vulkan");
+            if vulkan.is_empty() || crate::windows::vulkan::missing() {
+                return Self::load_gigaam(selection, None, preference, canceled);
+            }
+            vulkan
+        } else {
+            gpus
+        };
         let (backend, target) = if preference == TranscriptionDevice::Gpu
             || !gpus.iter().any(gpu_health::failed)
         {
@@ -496,6 +538,13 @@ impl LocalTranscriber {
         };
         // The GPU this load runs on: the one chosen, else the one Auto picks.
         let expected = target.clone().or_else(|| gpus.into_iter().next());
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        let target = if selection.model == TranscriptionModelId::GigaAmV4 {
+            // audio.cpp requires an explicit Vulkan ordinal even in Auto.
+            expected.clone()
+        } else {
+            target
+        };
         let on_gpu = || Self::load_on(selection, backend, target, preference, canceled);
         #[cfg(target_os = "windows")]
         let on_gpu = || gpu_guard::guarded(on_gpu);
@@ -545,6 +594,10 @@ impl LocalTranscriber {
         canceled: &AtomicBool,
     ) -> Result<Self> {
         check_canceled(canceled)?;
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        if selection.model == TranscriptionModelId::GigaAmV4 {
+            return Self::load_gigaam(selection, target, preference, canceled);
+        }
         let definition = validate(selection)?;
         if !crate::transcription::models::is_installed(&definition, &selection.language) {
             return Err(eyre!(

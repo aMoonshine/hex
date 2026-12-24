@@ -85,38 +85,51 @@ api! {
     result_free: Free,
 }
 
-fn runtime_path() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.parent()?.join("audiocpp.dll"))
+fn runtime_path(vulkan: bool) -> Option<PathBuf> {
+    let name = if vulkan {
+        "audiocpp-vulkan.dll"
+    } else {
+        "audiocpp.dll"
+    };
+    Some(std::env::current_exe().ok()?.parent()?.join(name))
 }
 
 pub(super) fn available() -> bool {
-    runtime_path().is_some_and(|path| path.is_file())
+    runtime_path(false).is_some_and(|path| path.is_file())
 }
 
-fn runtime() -> Result<&'static Api> {
+pub(super) fn vulkan_available() -> bool {
+    runtime_path(true).is_some_and(|path| path.is_file())
+}
+
+fn runtime(vulkan: bool) -> Result<&'static Api> {
     // Keep the library loaded across model switches. It owns the backend registry
     // and may otherwise leave process-wide native state pointing into the DLL.
-    static API: OnceLock<Api> = OnceLock::new();
-    if let Some(api) = API.get() {
+    static CPU: OnceLock<Api> = OnceLock::new();
+    static VULKAN: OnceLock<Api> = OnceLock::new();
+    let slot = if vulkan { &VULKAN } else { &CPU };
+    if let Some(api) = slot.get() {
         return Ok(api);
     }
-    let path = runtime_path().ok_or_else(|| eyre!("could not locate the Hex executable"))?;
+    let path = runtime_path(vulkan).ok_or_else(|| eyre!("could not locate the Hex executable"))?;
     let api = Api::open(&path)?;
     let abi = unsafe { (api.abi_version)() };
     ensure!(
         (0x000400..0x010000).contains(&abi),
         "unsupported audio.cpp ABI {abi:#x}"
     );
-    Ok(API.get_or_init(|| api))
+    Ok(slot.get_or_init(|| api))
 }
 
 impl Api {
     fn check(&self, status: Status) -> Result<()> {
         if status != 0 {
-            bail!(
-                "audio.cpp ({status}): {}",
-                read_string(unsafe { (self.last_error)() })
-            );
+            let detail = read_string(unsafe { (self.last_error)() });
+            match status {
+                4 => return Err(transcribe_cpp::Error::Backend(detail).into()),
+                5 => return Err(transcribe_cpp::Error::OutOfMemory(detail).into()),
+                _ => bail!("audio.cpp ({status}): {detail}"),
+            }
         }
         Ok(())
     }
@@ -215,8 +228,8 @@ pub(super) struct Model {
 unsafe impl Send for Model {}
 
 impl Model {
-    pub(super) fn load(path: &Path) -> Result<Self> {
-        let api = runtime()?;
+    pub(super) fn load(path: &Path, vulkan_device: Option<c_int>) -> Result<Self> {
+        let api = runtime(vulkan_device.is_some())?;
         let path = path
             .to_str()
             .ok_or_else(|| eyre!("GigaAM v4 requires a UTF-8 model path"))?;
@@ -251,8 +264,13 @@ impl Model {
             )
         })?;
         let backend = BackendConfig {
-            backend: c"cpu".as_ptr(),
-            device: 0,
+            backend: if vulkan_device.is_some() {
+                c"vulkan"
+            } else {
+                c"cpu"
+            }
+            .as_ptr(),
+            device: vulkan_device.unwrap_or(0),
             threads: std::thread::available_parallelism().map_or(1, |n| n.get().min(8) as c_int),
         };
         let mut session = null_mut();

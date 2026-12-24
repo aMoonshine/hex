@@ -16,7 +16,7 @@ MODEL_NAME = "gigaam-v4-rnnt-q8_0.gguf"
 PORTABLE_DIRS = {"Data", "Profile", "Temp"}
 
 
-def smoke(archive: Path, weights: Path, wav: Path, scratch: Path) -> None:
+def smoke(archive: Path, weights: Path, wav: Path, scratch: Path, require_vulkan=False) -> None:
     with TemporaryDirectory(prefix="Тест Hex Кириллица ", dir=scratch) as directory:
         root = Path(directory).resolve()
         with ZipFile(archive) as package:
@@ -52,9 +52,26 @@ def smoke(archive: Path, weights: Path, wav: Path, scratch: Path) -> None:
         recording = root / "Русская речь.wav"
         shutil.copyfile(wav, recording)
 
-        check = hex_cli("model", "check", "gigaam_v4", "--language", "ru")
-        assert "ready" in check and "audio.cpp (CPU)" in check, check
+        def check_device(choice: str, expected: str) -> str:
+            hex_cli("settings", "set", "transcription_device", choice, "--json")
+            check = hex_cli("model", "check", "gigaam_v4", "--language", "ru")
+            assert "ready" in check and f"audio.cpp ({expected})" in check, check
+            return check
+
+        check = check_device("cpu", "CPU")
+        if require_vulkan:
+            gpu = root / "audiocpp-vulkan.dll"
+            disabled = gpu.with_suffix(".disabled")
+            gpu.rename(disabled)
+            try:
+                check_device("gpu", "CPU")
+            finally:
+                disabled.rename(gpu)
+            check_device("auto", "Vulkan")
+            check = check_device("gpu", "Vulkan")
         bench = hex_cli("stream-bench", recording, "--model", "gigaam_v4", "--language", "ru", "--speed", "4")
+        expected = "Vulkan" if require_vulkan else "CPU"
+        assert f"device\taudio.cpp ({expected})" in bench, bench
         assert "(stream)" in bench and re.search(r"word_differences\s+0 of [1-9]\d*", bench), bench
         assert PORTABLE_DIRS.issubset(item.name for item in root.iterdir() if item.is_dir())
         print(root, check, bench, sep="\n", flush=True)
@@ -107,5 +124,6 @@ if __name__ == "__main__":
     parser.add_argument("weights", type=Path)
     parser.add_argument("russian_wav", type=Path)
     parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--require-vulkan", action="store_true")
     args = parser.parse_args()
-    smoke(args.archive, args.weights, args.russian_wav, args.scratch)
+    smoke(args.archive, args.weights, args.russian_wav, args.scratch, args.require_vulkan)

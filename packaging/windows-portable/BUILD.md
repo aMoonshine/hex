@@ -38,3 +38,18 @@ DLLs required by the two binaries using `--dll`, and include the audio.cpp
 and runtime license notices using `--license NAME.txt=PATH`. Run the script
 with `--help` for the full options. It takes an explicit set of files and
 emits the verified ZIP and its SHA-256 file.
+
+### Optional GigaAM v4 Vulkan runtime
+
+Keep the CPU DLL above. Build a second `audiocpp` target from the same
+revision in a separate build directory with `-DENGINE_ENABLE_VULKAN=ON`
+and the other options unchanged. Put the Vulkan SDK on `CMAKE_PREFIX_PATH`
+and its `Bin` on PATH. With MinGW, set `-ffile-prefix-map=<source-root>=hex-source`
+in both C and C++ flags to keep local build paths out of the DLL.
+Copy the resulting `libaudiocpp.dll` as `audiocpp-vulkan.dll` and pass
+that copy to `package.py` via `--dll`. The loader is provided by the GPU driver.
+
+On a Windows x64 host with a working Vulkan GPU, pass `--require-vulkan`
+to `smoke_gigaam.py` to check CPU, missing GPU runtime fallback, Auto, GPU
+and streaming. Check the active device with `hex status --json` under
+`model.backend`, or run `hex model check gigaam_v4 --language ru` for a fresh load.

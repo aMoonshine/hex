@@ -936,7 +936,7 @@ mod tests {
         let wav = env::var_os("HEX_GIGAAM_LONG_WAV").unwrap();
         let clip = read_wav_for_parakeet(Path::new(&wav)).unwrap();
         assert!(clip.len() >= 35 * 16_000);
-        let mut model = gigaam_v4::Model::load(Path::new(&weights)).unwrap();
+        let mut model = gigaam_v4::Model::load(Path::new(&weights), None).unwrap();
         let cancel = transcribe_cpp::CancelToken::default();
         let mut stream = model.stream(&cancel).unwrap();
         {
