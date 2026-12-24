@@ -1,0 +1,153 @@
+name: Build Windows Portable (GigaAM v4)
+
+on:
+  push:
+    branches:
+      - windows-portable-v3.9.1
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to publish (leave empty to upload artifact only)
+        required: false
+        default: v3.9.1-gigaam-v4-portable.1
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-portable:
+    name: Windows x64 Portable (Vulkan + GigaAM v4)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
+      HEX_LOCAL_BUILD: "1"
+      BASE_PORTABLE_URL: https://github.com/aMoonshine/hex/releases/download/v3.6.1-gigaam-v4-portable.1/Hex-v3.6.1-GigaAM-v4-Portable-win-x64.zip
+      BASE_PORTABLE_SHA256: 5e5b5778be8802f6e92851fa22bb3d4fb3365313c6b68540d7498483024a391e
+      ZIP_NAME: Hex-v3.9.1-GigaAM-v4-Portable-win-x64.zip
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          env-vars: INCLUDE LIB ImageVersion
+
+      - name: Install the Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: 1.4.309.0
+          cache: true
+
+      - name: Install SPIRV-Headers for the Vulkan backend
+        shell: pwsh
+        run: |
+          vcpkg install spirv-headers:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install spirv-headers failed" }
+          $prefix = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" -replace '\\','/'
+          $combined = if ($env:CMAKE_PREFIX_PATH) { "$prefix;$env:CMAKE_PREFIX_PATH" } else { $prefix }
+          Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$combined"
+
+      - name: Set HEX_COMMIT
+        shell: pwsh
+        run: |
+          Add-Content $env:GITHUB_ENV "HEX_COMMIT=$env:GITHUB_SHA"
+
+      - name: Build hex.exe (release)
+        shell: pwsh
+        run: |
+          cargo build --locked --release --bin hex
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+
+      - name: Verify PE subsystem and runtime imports
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          $imports = & $dumpbin.FullName /dependents target\release\hex.exe
+          $redist = $imports | Select-String -Pattern 'VCRUNTIME|MSVCP|vcomp'
+          if ($redist) { throw "hex.exe imports Visual C++ runtime DLLs: $redist" }
+          $static = ($imports -join "`n") -split 'delay load dependencies' | Select-Object -First 1
+          if ($static -match 'vulkan-1\.dll') { throw "hex.exe imports vulkan-1.dll statically" }
+          $headers = & $dumpbin.FullName /headers target\release\hex.exe
+          if (-not ($headers | Select-String -SimpleMatch 'subsystem (Windows GUI)')) {
+            throw "hex.exe is not a Windows GUI program"
+          }
+
+      - name: Fetch verified audio.cpp runtime and licenses from v3.6.1 portable release
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "prev-portable"
+          $zip = Join-Path $env:RUNNER_TEMP "prev.zip"
+          Invoke-WebRequest -Uri $env:BASE_PORTABLE_URL -OutFile $zip
+          $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:BASE_PORTABLE_SHA256) {
+            throw "Base portable ZIP SHA-256 mismatch: expected $env:BASE_PORTABLE_SHA256, got $actual"
+          }
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          Get-ChildItem -Path $dest -Recurse -File | Select-Object FullName, Length
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $prev = Join-Path $env:RUNNER_TEMP "prev-portable"
+          $out = Join-Path (Join-Path $PWD "dist") $env:ZIP_NAME
+          $argsList = @(
+            "packaging/windows-portable/package.py",
+            "--exe", "target/release/hex.exe",
+            "--audio-dll", (Join-Path $prev "audiocpp.dll")
+          )
+          Get-ChildItem -Path $prev -Filter "*.dll" -File | Where-Object { $_.Name -ne "audiocpp.dll" } | ForEach-Object {
+            $argsList += @("--dll", $_.FullName)
+          }
+          Get-ChildItem -Path (Join-Path $prev "licenses") -Filter "*.txt" -File | Where-Object { $_.Name -ne "Hex-MIT.txt" } | ForEach-Object {
+            $argsList += @("--license", "$($_.Name)=$($_.FullName)")
+          }
+          $argsList += $out
+          python @argsList
+          if ($LASTEXITCODE -ne 0) { throw "package.py failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hex-v3.9.1-GigaAM-v4-Portable-win-x64
+          path: |
+            dist/${{ env.ZIP_NAME }}
+            dist/${{ env.ZIP_NAME }}.sha256
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { "v3.9.1-gigaam-v4-portable.1" }
+          $zip = "dist/$env:ZIP_NAME"
+          $shaFile = "dist/$env:ZIP_NAME.sha256"
+          $sha = (Get-Content $shaFile).Split(" ")[0]
+          $notes = @"
+          Windows x64 portable build based on [Hex v3.9.1](https://github.com/anomalyco/hex/releases/tag/v3.9.1) with all 15 custom commits rebased cleanly.
+
+          - **GigaAM v4 Streaming** via local ``audio.cpp`` runtime (reused verbatim from ``v3.6.1-gigaam-v4-portable.1``, SHA-256 verified)
+          - **Windows single-key or combination hotkey** + Hold/Tap modes + explicit Cancel target in recorder
+          - **Portable mode** beside ``hex.exe`` (``portable.mode``, ``Start-Hex.vbs``, ``Start-Hex.cmd``), isolated profile/temp paths, updater disabled, tray launch at login
+          - Includes upstream improvements from **v3.7.0 – v3.9.1**: Cohere Transcribe 2 / 2 Nano, off-hot-path history fsync/WAV writes, Ctrl+K settings search, Windows tray model switcher, ``Only my languages``, Vulkan CPU fallback (#4174), local OCR context (``Read text from screen``), speaker diarization (CAM++).
+
+          **ZIP SHA-256** ``$sha``
+
+          Source commit: ``$env:GITHUB_SHA``
+          "@
+          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesPath -Value $notes -Encoding utf8
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag $zip $shaFile --clobber
+          } else {
+            gh release create $tag $zip $shaFile --title "Hex v3.9.1 GigaAM v4 Portable (win-x64)" --notes-file $notesPath --target $env:GITHUB_SHA
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }
