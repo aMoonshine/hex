@@ -9,7 +9,7 @@ on:
       release_tag:
         description: Release tag to publish (leave empty to upload artifact only)
         required: false
-        default: v3.9.1-gigaam-v4-portable.1
+        default: ''
         type: string
 
 permissions:
@@ -23,9 +23,9 @@ jobs:
     env:
       TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
       HEX_LOCAL_BUILD: "1"
-      BASE_PORTABLE_URL: https://github.com/aMoonshine/hex/releases/download/v3.6.1-gigaam-v4-portable.1/Hex-v3.6.1-GigaAM-v4-Portable-win-x64.zip
-      BASE_PORTABLE_SHA256: 5e5b5778be8802f6e92851fa22bb3d4fb3365313c6b68540d7498483024a391e
-      ZIP_NAME: Hex-v3.9.1-GigaAM-v4-Portable-win-x64.zip
+      AUDIO_URL: https://github.com/aMoonshine/hex/releases/download/audio-gigaam-5b95e17-win-x64/audio-gigaam-5b95e17-win-x64.zip
+      AUDIO_SHA256: 5fdadff914f1d4b687e52e9038029fa75c168c4ea7bb06281537902c60e44b14
+      ZIP_NAME: Hex-v3.9.1-GigaAM-v4-Vulkan-Portable-win-x64.zip
     steps:
       - uses: actions/checkout@v5
         with:
@@ -81,60 +81,76 @@ jobs:
             throw "hex.exe is not a Windows GUI program"
           }
 
-      - name: Fetch verified audio.cpp runtime and licenses from v3.6.1 portable release
+      - name: Fetch pinned CPU and Vulkan audio.cpp runtimes and licenses
         shell: pwsh
         run: |
-          $dest = Join-Path $env:RUNNER_TEMP "prev-portable"
-          $zip = Join-Path $env:RUNNER_TEMP "prev.zip"
-          Invoke-WebRequest -Uri $env:BASE_PORTABLE_URL -OutFile $zip
+          $dest = Join-Path $env:RUNNER_TEMP "audio-runtime"
+          $zip = Join-Path $env:RUNNER_TEMP "audio.zip"
+          Invoke-WebRequest -Uri $env:AUDIO_URL -OutFile $zip
           $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $env:BASE_PORTABLE_SHA256) {
-            throw "Base portable ZIP SHA-256 mismatch: expected $env:BASE_PORTABLE_SHA256, got $actual"
+          if ($actual -ne $env:AUDIO_SHA256) {
+            throw "Audio ZIP SHA-256 mismatch: expected $env:AUDIO_SHA256, got $actual"
           }
           Expand-Archive -Path $zip -DestinationPath $dest -Force
-          Get-ChildItem -Path $dest -Recurse -File | Select-Object FullName, Length
+          foreach ($file in 'audiocpp.dll','audiocpp-vulkan.dll','libwinpthread-1.dll','licenses/audio.cpp.txt') {
+            if (!(Test-Path -LiteralPath (Join-Path $dest $file) -PathType Leaf)) { throw "Missing $file" }
+          }
 
       - name: Package portable ZIP
         shell: pwsh
         run: |
-          $prev = Join-Path $env:RUNNER_TEMP "prev-portable"
+          $runtime = Join-Path $env:RUNNER_TEMP "audio-runtime"
           $out = Join-Path (Join-Path $PWD "dist") $env:ZIP_NAME
           $argsList = @(
             "packaging/windows-portable/package.py",
             "--exe", "target/release/hex.exe",
-            "--audio-dll", (Join-Path $prev "audiocpp.dll")
+            "--audio-dll", (Join-Path $runtime "audiocpp.dll")
           )
-          Get-ChildItem -Path $prev -Filter "*.dll" -File | Where-Object { $_.Name -ne "audiocpp.dll" } | ForEach-Object {
+          Get-ChildItem -Path $runtime -Filter "*.dll" -File | Where-Object { $_.Name -ne "audiocpp.dll" } | ForEach-Object {
             $argsList += @("--dll", $_.FullName)
           }
-          Get-ChildItem -Path (Join-Path $prev "licenses") -Filter "*.txt" -File | Where-Object { $_.Name -ne "Hex-MIT.txt" } | ForEach-Object {
+          Get-ChildItem -Path (Join-Path $runtime "licenses") -Filter "*.txt" -File | Where-Object { $_.Name -ne "Hex-MIT.txt" } | ForEach-Object {
             $argsList += @("--license", "$($_.Name)=$($_.FullName)")
           }
           $argsList += $out
           python @argsList
           if ($LASTEXITCODE -ne 0) { throw "package.py failed" }
 
+      - name: Check packaged CLI and both GigaAM runtimes
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "portable-check"
+          Expand-Archive "dist/$env:ZIP_NAME" $dest
+          foreach ($file in 'audiocpp.dll','audiocpp-vulkan.dll','libwinpthread-1.dll') {
+            $expected = (Get-FileHash "$env:RUNNER_TEMP/audio-runtime/$file").Hash
+            if ((Get-FileHash "$dest/$file").Hash -ne $expected) { throw "Invalid $file" }
+          }
+          python -c "import os,subprocess,sys; v=subprocess.check_output([sys.argv[1],'--version'],timeout=30); print(v); assert os.environ['GITHUB_SHA'].encode() in v" "$dest/hex.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged version check failed" }
+          if (Test-Path "$dest/Data") { throw "Version probe created user data" }
+
       - uses: actions/upload-artifact@v4
         with:
-          name: Hex-v3.9.1-GigaAM-v4-Portable-win-x64
+          name: Hex-v3.9.1-GigaAM-v4-Vulkan-Portable-win-x64
           path: |
             dist/${{ env.ZIP_NAME }}
             dist/${{ env.ZIP_NAME }}.sha256
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { "v3.9.1-gigaam-v4-portable.1" }
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { "v3.9.1-gigaam-v4-portable.$env:GITHUB_RUN_NUMBER" }
           $zip = "dist/$env:ZIP_NAME"
           $shaFile = "dist/$env:ZIP_NAME.sha256"
           $sha = (Get-Content $shaFile).Split(" ")[0]
           $notes = @"
           Windows x64 portable build based on [Hex v3.9.1](https://github.com/anomalyco/hex/releases/tag/v3.9.1) with all 15 custom commits rebased cleanly.
 
-          - **GigaAM v4 Streaming** via local ``audio.cpp`` runtime (reused verbatim from ``v3.6.1-gigaam-v4-portable.1``, SHA-256 verified)
+          - **GigaAM v4 Streaming** via ``audio.cpp`` 5b95e17. Choose Auto (default), GPU (Vulkan) or CPU in General > Speech engine. Both runtimes are bundled. Keep both DLLs when updating.
           - **Windows single-key or combination hotkey** + Hold/Tap modes + explicit Cancel target in recorder
           - **Portable mode** beside ``hex.exe`` (``portable.mode``, ``Start-Hex.vbs``, ``Start-Hex.cmd``), isolated profile/temp paths, updater disabled, tray launch at login
           - Includes upstream improvements from **v3.7.0 – v3.9.1**: Cohere Transcribe 2 / 2 Nano, off-hot-path history fsync/WAV writes, Ctrl+K settings search, Windows tray model switcher, ``Only my languages``, Vulkan CPU fallback (#4174), local OCR context (``Read text from screen``), speaker diarization (CAM++).
@@ -145,9 +161,5 @@ jobs:
           "@
           $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
           Set-Content -Path $notesPath -Value $notes -Encoding utf8
-          if (gh release view $tag 2>$null) {
-            gh release upload $tag $zip $shaFile --clobber
-          } else {
-            gh release create $tag $zip $shaFile --title "Hex v3.9.1 GigaAM v4 Portable (win-x64)" --notes-file $notesPath --target $env:GITHUB_SHA
-          }
+          gh release create $tag $zip $shaFile --title "Hex v3.9.1 GigaAM v4 Vulkan Portable (win-x64)" --notes-file $notesPath --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }
