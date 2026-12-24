@@ -1544,7 +1544,7 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
         // While listening, keys reach the recorder rather than pressing it again.
         .focusable(!listening)
         .focus_ring(2.0, 0.0, c.border_focus)
-        .on_press_tx(move |ui: &mut Ui, tx| {
+        .on_press(move |ui: &mut Ui, tx: &mut Tx| {
             s::begin_capture(ui, target);
             if s::records_escape(target) {
                 tx.focus_when_shown(s::CANCEL_HOTKEY_RECORDING, tx.focus_visible());

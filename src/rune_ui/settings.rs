@@ -1228,7 +1228,7 @@ pub(super) fn recorder_face(
                     .focus_ring(2.0, 0.0, p.k.c.border_focus)
                     .radius(p.k.radius.md)
                     .hover(p.k.c.hover)
-                    .on_press_tx(cancel_hotkey_recording)
+                    .on_press(cancel_hotkey_recording)
                     .on_key(activate_hotkey_cancel)
                     .child(label("label", tr("Cancel"), p.text()));
                 #[cfg(windows)]

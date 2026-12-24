@@ -274,9 +274,8 @@ fn russian_choices(streaming_available: bool) -> &'static [(TranscriptionModelId
 pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
-        CohereTranscribe2, GigaAmV3, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium,
-        NbWhisperMedium, ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B,
-        WhisperLargeV3Turbo,
+        CohereTranscribe2, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
+        ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
     };
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
         AUTO_LANGUAGE => &[(WhisperLargeV3Turbo, Recommended), (Qwen3Asr06B, Fastest)],
