@@ -53,7 +53,9 @@ def smoke(archive: Path, weights: Path, wav: Path, scratch: Path, require_vulkan
         shutil.copyfile(wav, recording)
 
         def check_device(choice: str, expected: str) -> str:
-            hex_cli("settings", "set", "transcription_device", choice, "--json")
+            device = root / "device.json"
+            device.write_text(json.dumps({"transcription_device": choice}), encoding="utf-8")
+            hex_cli("settings", "apply", device, "--json")
             check = hex_cli("model", "check", "gigaam_v4", "--language", "ru")
             assert "ready" in check and f"audio.cpp ({expected})" in check, check
             return check
@@ -86,8 +88,9 @@ def smoke(archive: Path, weights: Path, wav: Path, scratch: Path, require_vulkan
             encoding="utf-8",
         )
         hex_cli("settings", "apply", preset, "--json")
-        runtime = root / "audiocpp.dll"
-        runtime.rename(root / "audiocpp.dll.disabled")
+        for runtime in (root / "audiocpp.dll", root / "audiocpp-vulkan.dll"):
+            if runtime.exists():
+                runtime.rename(runtime.with_suffix(".dll.disabled"))
         (root / "Data" / "onboarding-complete").touch()
         with subprocess.Popen(
             [root / "hex.exe", "--hidden"],
