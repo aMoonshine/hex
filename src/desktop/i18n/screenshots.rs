@@ -586,6 +586,8 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("Annotate with system audio", "Annoter avec le son du système"),
+    ("Save a silent 1080p copy and a separate video up to 4K with all sound from the default output. Requires FFmpeg.", "Enregistrer une copie muette en 1080p et une vidéo séparée jusqu’en 4K avec tout le son de la sortie par défaut. Nécessite FFmpeg."),
     ("Redact", "Caviarder"),
     ("Scale Retina to 1x", "Ramener Retina à 1x"),
     ("Max resolution", "Résolution max."),
@@ -622,6 +624,8 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Annotate with system audio", "Anotar com áudio do sistema"),
+    ("Save a silent 1080p copy and a separate video up to 4K with all sound from the default output. Requires FFmpeg.", "Salvar uma cópia em 1080p sem som e um vídeo separado em até 4K com todo o áudio da saída padrão. Requer FFmpeg."),
     ("Redact", "Ocultar"),
     ("Scale Retina to 1x", "Reduzir Retina para 1x"),
     ("Max resolution", "Resolução máxima"),
@@ -658,6 +662,8 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Annotate with system audio", "Аннотации с системным звуком"),
+    ("Save a silent 1080p copy and a separate video up to 4K with all sound from the default output. Requires FFmpeg.", "Сохранять копию 1080p без звука и отдельное видео до 4K со всеми звуками устройства вывода по умолчанию. Нужен FFmpeg."),
     ("Redact", "Закрасить"),
     ("Scale Retina to 1x", "Масштабировать Retina до 1x"),
     ("Max resolution", "Макс. разрешение"),
@@ -695,6 +701,8 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 /// Hungarian, for the strings above.
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Annotate with system audio", "Jegyzetelés rendszerhanggal"),
+    ("Save a silent 1080p copy and a separate video up to 4K with all sound from the default output. Requires FFmpeg.", "Néma 1080p másolat és külön, legfeljebb 4K videó mentése az alapértelmezett kimenet összes hangjával. FFmpeg szükséges."),
     ("Redact", "Kitakarás"),
     ("Scale Retina to 1x", "Retina méretezése 1x-re"),
     ("Max resolution", "Max. felbontás"),
@@ -731,6 +739,8 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Annotate with system audio", "Sistem sesiyle açıklama ekle"),
+    ("Save a silent 1080p copy and a separate video up to 4K with all sound from the default output. Requires FFmpeg.", "Sessiz bir 1080p kopya ve varsayılan çıkışın tüm seslerini içeren 4K’ya kadar ayrı bir video kaydedin. FFmpeg gerekir."),
     ("Redact", "Karart"),
     ("Scale Retina to 1x", "Retina'yı 1x'e ölçekle"),
     ("Max resolution", "En yüksek çözünürlük"),

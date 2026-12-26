@@ -991,6 +991,21 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: on Wayland desktops without layer-shell, such as GNOME, Annotate's capsule and ink float over the screen through XWayland while it is already running; Esc can't stop drawing there, so use the capsule's pen button or let go of a held Annotate key (Linux)",
     ),
     key(
+        "labs.annotate_display_audio",
+        Kind::Bool,
+        "Labs: save a separate screen video with system audio on Windows",
+    ),
+    key(
+        "labs.display_fps",
+        Kind::Integer { min: 1, max: 500 },
+        "Screen video target frame rate",
+    ),
+    key(
+        "labs.compact_fps",
+        Kind::Integer { min: 1, max: 500 },
+        "Silent annotation frame rate",
+    ),
+    key(
         "labs.annotate_pointer_screen",
         Kind::Bool,
         "Labs: on Wayland, a screen capture records the monitor under the pointer, and each monitor keeps its own screen-cast choice (Linux)",

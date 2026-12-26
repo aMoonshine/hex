@@ -76,6 +76,7 @@ pub(super) fn row_key(lab: super::Lab) -> &'static str {
         Feature::NotchIndicator => "lab-notch-indicator",
         Feature::GnomeMeetingCapsules => "lab-gnome-meeting-capsules",
         Feature::GnomeAnnotate => "lab-gnome-annotate",
+        Feature::AnnotateDisplayAudio => "lab-annotate-display-audio",
         Feature::AnnotatePointerScreen => "lab-annotate-pointer-screen",
         Feature::AnnotateReplay => "lab-annotate-replay",
         Feature::CopyCaptureZip => "lab-copy-capture-zip",

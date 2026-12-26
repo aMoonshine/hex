@@ -63,6 +63,7 @@ impl Feature {
             Self::NotchIndicator => "Notch indicator",
             Self::GnomeMeetingCapsules => "Call recording controls on GNOME",
             Self::GnomeAnnotate => "Annotate on GNOME",
+            Self::AnnotateDisplayAudio => "Annotate with system audio",
             Self::AnnotatePointerScreen => "Record the screen under the pointer",
             Self::Capture => "Capture",
             Self::AnnotateReplay => "Annotate last 15 seconds",
@@ -305,6 +306,9 @@ impl Feature {
             }
             Self::GnomeAnnotate => {
                 "On GNOME, show Annotate's recording controls and drawing over your screen. Works only while XWayland is already running. Esc can't stop drawing there, so use the pen button or let go of the Annotate key."
+            }
+            Self::AnnotateDisplayAudio => {
+                "Save a silent 1080p copy and a separate video up to 4K with all sound from the default output. Requires FFmpeg."
             }
             Self::AnnotatePointerScreen => {
                 "On Wayland, a capture records the monitor you point at, and each monitor remembers its own screen"

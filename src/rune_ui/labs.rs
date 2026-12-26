@@ -8,6 +8,7 @@
 
 mod backup_microphone;
 mod clipboard_phrase;
+mod display_audio;
 mod group;
 mod header;
 #[cfg(target_os = "macos")]
@@ -917,6 +918,9 @@ fn rows(ui: &Ui) -> Vec<Row> {
         // the monitor under the pointer at each screen capture.
         rows.push(row(Feature::AnnotatePointerScreen, None));
     }
+    if caps.os == super::platform::Os::Windows {
+        rows.push(row(Feature::AnnotateDisplayAudio, Some(&CAMERA)));
+    }
     // Linux's and Windows' engines transcribe a whole clip on the CPU.
     if caps.os != super::platform::Os::Macos {
         rows.push(row(Feature::SkipPauses, Some(&TIMER)));
@@ -1196,6 +1200,7 @@ fn extras(ui: &Ui, p: Paint, entry: &Row, layer: &mut Vec<El>) -> Option<El> {
         return None;
     }
     match entry.lab {
+        Lab::Feature(Feature::AnnotateDisplayAudio) => Some(display_audio::body(ui, p, layer)),
         Lab::Feature(Feature::UnloadIdle) => Some(
             row()
                 .key("unload-after")
