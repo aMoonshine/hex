@@ -16,6 +16,7 @@ impl Feature {
                 Self::Screenshots
                     | Self::ScreenRecording
                     | Self::AnnotateReplay
+                    | Self::AnnotateDisplayAudio
                     | Self::AnnotatePointerScreen
                     | Self::CopyCaptureZip
                     | Self::AnnotateAgentTools
@@ -135,6 +136,7 @@ mod tests {
             Feature::Screenshots,
             Feature::ScreenRecording,
             Feature::AnnotateReplay,
+            Feature::AnnotateDisplayAudio,
             Feature::AnnotatePointerScreen,
             Feature::CopyCaptureZip,
             Feature::AnnotateAgentTools,

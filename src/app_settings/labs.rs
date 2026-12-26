@@ -358,6 +358,10 @@ pub struct LabsSettings {
     /// On Wayland, a screen capture asks the desktop for the monitor under the
     /// pointer, and each monitor keeps its own ScreenCast choice (Linux).
     pub annotate_pointer_screen: bool,
+    /// Opt in to a local second movie with playback audio on Windows.
+    pub annotate_display_audio: bool,
+    pub display_fps: u32,
+    pub compact_fps: u32,
     /// The capture toolbar opens from a shortcut on macOS; direct capture
     /// shortcuts, still settings and delivery live under `screenshots.*`.
     pub screenshots: bool,
@@ -874,6 +878,9 @@ impl Default for LabsSettings {
             modes_editor: false,
             gnome_meeting_capsules: false,
             gnome_annotate: false,
+            annotate_display_audio: false,
+            display_fps: 60,
+            compact_fps: 30,
             annotate_pointer_screen: false,
             screenshots: false,
             screen_recording: false,
@@ -909,6 +916,20 @@ impl Default for LabsSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_export_defaults_and_independent_rates() {
+        let mut labs: LabsSettings = serde_json::from_str("{}").unwrap();
+        assert!(!labs.annotate_display_audio);
+        assert_eq!((labs.compact_fps, labs.display_fps), (30, 60));
+        labs.compact_fps = 24;
+        for fps in [120, 144] {
+            labs.display_fps = fps;
+            let saved = serde_json::to_string(&labs).unwrap();
+            let loaded: LabsSettings = serde_json::from_str(&saved).unwrap();
+            assert_eq!((loaded.compact_fps, loaded.display_fps), (24, fps));
+        }
+    }
 
     /// An older settings file has no `hud_bottom_gap`, and the struct's
     /// default supplies the fixed 24 pt.

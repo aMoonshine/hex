@@ -197,6 +197,7 @@ define_features! {
     NotchIndicator => labs(notch_indicator), "notch-indicator", Dictation, Everyone, MACOS, 20261103;
     GnomeMeetingCapsules => labs(gnome_meeting_capsules), "gnome-meeting-capsules", Meetings, Everyone, LINUX, 20261104;
     GnomeAnnotate => labs(gnome_annotate), "gnome-annotate", Annotate, Everyone, LINUX, 20261108;
+    AnnotateDisplayAudio => labs(annotate_display_audio), "annotate-display-audio", Annotate, Everyone, WINDOWS, 20261226, extra: ["labs.display_fps","labs.compact_fps"];
     AnnotatePointerScreen => labs(annotate_pointer_screen), "annotate-pointer-screen", Annotate, Everyone, LINUX, 20261120;
     Screenshots => labs(screenshots), "screenshots", Annotate, Everyone, MACOS, 20261104, extra: [
         "screenshots.hotkey",

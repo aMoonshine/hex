@@ -492,23 +492,10 @@ fn scrawl_engine(
         .with_transcriber(transcriber)
 }
 
-/// How a capture's movie is made: a Screenshots recording is for people, so
-/// it's HEVC at the size, frame rate, and quality Labs › Screenshots asks
-/// for; an Annotate capture's stays sized for agents.
-/// Whether a Screenshots recording holds "While dictating": not while it
-/// records the computer's sound, which that would silence, nor with no
-/// microphone, when there's no voice to clear the way for.
-fn wants_quiet(system_audio: bool, microphone: &microphone::Choice) -> bool {
-    !system_audio && !matches!(microphone, microphone::Choice::Silent)
-}
-
-fn movie_for(clip: bool, screenshots: &crate::app_settings::ScreenshotSettings) -> MovieQuality {
-    if clip {
-        MovieQuality::Full(screenshots.movie_size())
-    } else {
-        MovieQuality::Compact
-    }
-}
+#[cfg(windows)]
+mod display_export;
+mod movie;
+use movie::{movie_for, wants_quiet};
 
 /// What the capture asks for: `target`, on the clock the dictation timeline
 /// shares, with Hex's audio and Hex's folder, its movie made as `movie` says.
@@ -1730,9 +1717,11 @@ impl CaptureHost {
         let (sink, chunks) = mpsc::sync_channel(SINK_CAPACITY);
         // "While dictating" quiets the computer for a voice over it; a
         // recording of the computer's own sound, or with no voice, keeps it.
-        let quiet = if screenshots
-            .as_ref()
-            .is_some_and(|settings| !wants_quiet(settings.record_system_audio, &choice))
+        let quiet = if (!clip
+            && crate::labs::feature_on(crate::labs::Feature::AnnotateDisplayAudio))
+            || screenshots
+                .as_ref()
+                .is_some_and(|settings| !wants_quiet(settings.record_system_audio, &choice))
         {
             drop(quiet);
             None
@@ -1765,6 +1754,8 @@ impl CaptureHost {
                 .name("capture-audio".into())
                 .spawn(move || {
                     let movie = movie_for(clip, &crate::app_settings::screenshot_settings());
+                    #[cfg(windows)]
+                    let movie = display_export::quality(movie);
                     let start = engine
                         .target(target)
                         .map(|target| start_request(now, recording.clone(), target, movie, clip));

@@ -69,9 +69,14 @@ use crate::helper::{FrameTimes, Probe};
 use crate::log::scrawl_log;
 use crate::model::{CaptureMode, RgbaFrame, TargetInfo};
 
-/// Recordings keep at most this many frames a second (screens only send frames on change).
+/// Default limit for the original recorder. Displays only send changed frames.
 const MAX_FPS: u32 = 30;
-const FRAME_100NS: i64 = 10_000_000 / MAX_FPS as i64;
+/// Stop loopback before draining the video encoder. Only run the returned
+/// export after Media Foundation has closed the movie.
+pub type ExportDisplay = Box<dyn FnOnce(u64) -> anyhow::Result<()>>;
+pub type FinishDisplay = Box<dyn FnOnce() -> ExportDisplay>;
+pub type StartDisplay = fn(&Path, Instant, u32) -> anyhow::Result<FinishDisplay>;
+pub static DISPLAY_EXPORT: std::sync::OnceLock<StartDisplay> = std::sync::OnceLock::new();
 
 /// Per-thread WinRT MTA guard so `RoInitialize` is called at most once per
 /// thread and balanced with `RoUninitialize` on thread exit (no refcount leak).
@@ -364,6 +369,7 @@ impl Scaler {
 }
 
 struct Encoder {
+    period: i64,
     writer: IMFSinkWriter,
     stream: u32,
     first: Option<i64>,
@@ -371,7 +377,7 @@ struct Encoder {
 }
 
 impl Encoder {
-    fn new(path: &Path, width: u32, height: u32) -> Result<Self> {
+    fn new(path: &Path, width: u32, height: u32, fps: u32) -> Result<Self> {
         let mut attributes: Option<IMFAttributes> = None;
         unsafe { MFCreateAttributes(&mut attributes, 2) }?;
         let attributes = attributes.context("attributes")?;
@@ -379,11 +385,23 @@ impl Encoder {
         let writer = unsafe {
             MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attributes)
         }?;
-        let bitrate = (f64::from(width) * f64::from(height) * f64::from(MAX_FPS) * 0.08) as u32;
-        let output = video_type(&MFVideoFormat_H264, width, height)?;
-        unsafe { output.SetUINT32(&MF_MT_AVG_BITRATE, bitrate.clamp(2_000_000, 16_000_000)) }?;
+        let bitrate = (f64::from(width) * f64::from(height) * f64::from(fps) * 0.08) as u32;
+        let output = video_type(&MFVideoFormat_H264, width, height, fps)?;
+        unsafe {
+            output.SetUINT32(
+                &MF_MT_AVG_BITRATE,
+                bitrate.clamp(
+                    2_000_000,
+                    if width.max(height) > 2560 {
+                        100_000_000
+                    } else {
+                        16_000_000
+                    },
+                ),
+            )
+        }?;
         let stream = unsafe { writer.AddStream(&output) }?;
-        let input = video_type(&MFVideoFormat_NV12, width, height)?;
+        let input = video_type(&MFVideoFormat_NV12, width, height, fps)?;
         unsafe {
             input.SetUINT32(&MF_MT_DEFAULT_STRIDE, width)?;
             input.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
@@ -391,6 +409,7 @@ impl Encoder {
             writer.BeginWriting()?;
         }
         Ok(Self {
+            period: 10_000_000 / i64::from(fps),
             writer,
             stream,
             first: None,
@@ -420,7 +439,7 @@ impl Encoder {
         unsafe {
             sample.AddBuffer(&buffer)?;
             sample.SetSampleTime(t)?;
-            sample.SetSampleDuration(FRAME_100NS)?;
+            sample.SetSampleDuration(self.period)?;
             self.writer.WriteSample(self.stream, &sample)?;
         }
         Ok(())
@@ -432,14 +451,16 @@ impl Encoder {
     }
 }
 
-fn video_type(subtype: &GUID, width: u32, height: u32) -> Result<IMFMediaType> {
+fn video_type(subtype: &GUID, width: u32, height: u32, fps: u32) -> Result<IMFMediaType> {
     let media = unsafe { MFCreateMediaType() }?;
     unsafe {
         media.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
         media.SetGUID(&MF_MT_SUBTYPE, subtype)?;
         media.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
         media.SetUINT64(&MF_MT_FRAME_SIZE, pack(width, height))?;
-        media.SetUINT64(&MF_MT_FRAME_RATE, pack(MAX_FPS, 1))?;
+        // Some Windows H.264 transforms reject a nominal 4K rate above 60.
+        // The MP4 uses the actual QPC sample times and requested sample duration.
+        media.SetUINT64(&MF_MT_FRAME_RATE, pack(fps.min(60), 1))?;
         media.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
     }
     Ok(media)
@@ -494,7 +515,12 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new(target: &TargetInfo, video_path: Option<&Path>, long_edge: f64) -> Result<Self> {
+    fn new(
+        target: &TargetInfo,
+        video_path: Option<&Path>,
+        long_edge: f64,
+        fps: u32,
+    ) -> Result<Self> {
         let gpu = Gpu::new()?;
         let source = capture_source(target)?;
         let pool_size = source.item.Size()?;
@@ -526,7 +552,7 @@ impl Recorder {
         let video = match video_path {
             Some(path) => {
                 let scaler = Scaler::new(&gpu, input, out.0, out.1, DXGI_FORMAT_NV12)?;
-                Some((scaler, Encoder::new(path, out.0, out.1)?))
+                Some((scaler, Encoder::new(path, out.0, out.1, fps)?))
             }
             None => None,
         };
@@ -622,9 +648,13 @@ impl Recorder {
         };
         let time = force_at.unwrap_or(time);
         if force_at.is_none()
-            && self
-                .encoded
-                .is_some_and(|last| time <= last || time - last < FRAME_100NS)
+            && self.encoded.is_some_and(|last| {
+                time <= last
+                    || self
+                        .video
+                        .as_ref()
+                        .is_some_and(|(_, e)| time - last < e.period * 95 / 100)
+            })
         {
             return Ok(());
         }
@@ -664,7 +694,7 @@ pub fn write_test_movie(
     frames: &[(u64, [u8; 3])],
 ) -> Result<()> {
     media_startup();
-    let mut encoder = Encoder::new(path, width, height)?;
+    let mut encoder = Encoder::new(path, width, height, MAX_FPS)?;
     let pixels = (width * height) as usize;
     for &(ms, [r, g, b]) in frames {
         let (r, g, b) = (f64::from(r), f64::from(g), f64::from(b));
@@ -700,12 +730,36 @@ pub(crate) fn run_sampler(sampler: Sampler) -> Option<PathBuf> {
             *slot = Some(message);
         }
     };
-    let long_edge = if target.mode == CaptureMode::Display {
+    let mut fps = MAX_FPS;
+    let mut export = None;
+    if let crate::capture::MovieQuality::AnnotatedDisplay(rate, compact) = sampler.movie_quality
+        && target.mode == CaptureMode::Display
+        && let Some(path) = video_output_path.as_deref()
+        && let Some(start) = DISPLAY_EXPORT.get()
+    {
+        match start(path, started_at, compact) {
+            Ok(finish) => {
+                fps = rate.clamp(1, 500);
+                export = Some(finish);
+            }
+            Err(err) => scrawl_log(format!("Display audio unavailable: {err}")),
+        }
+    }
+    let long_edge = if export.is_some() {
+        3840.0
+    } else if target.mode == CaptureMode::Display {
         2560.0
     } else {
         1280.0
     };
-    let mut recorder = match Recorder::new(&target, video_output_path.as_deref(), long_edge) {
+    let mut recorder = match Recorder::new(&target, video_output_path.as_deref(), long_edge, fps)
+        .or_else(|err| {
+            if export.take().is_none() {
+                return Err(err);
+            }
+            scrawl_log(format!("Display encoder unavailable: {err}"));
+            Recorder::new(&target, video_output_path.as_deref(), 2560.0, MAX_FPS)
+        }) {
         Ok(recorder) => Some(recorder),
         Err(error) => {
             let msg = format!("{error:#}");
@@ -773,6 +827,7 @@ pub(crate) fn run_sampler(sampler: Sampler) -> Option<PathBuf> {
             std::thread::park_timeout(wait);
         }
     }
+    let export = export.map(|stop| stop());
     let recorder = recorder?;
     let mut recorder = recorder;
     // Hold the last frame until the end, so the movie lasts as long as the capture.
@@ -785,7 +840,14 @@ pub(crate) fn run_sampler(sampler: Sampler) -> Option<PathBuf> {
         return None;
     }
     match encoder.finish() {
-        Ok(()) => video_output_path,
+        Ok(()) => {
+            if let Some(finish) = export
+                && let Err(error) = finish(video_offset_ms.load(Ordering::Acquire))
+            {
+                scrawl_log(format!("Display export failed: {error}"));
+            }
+            video_output_path
+        }
         Err(error) => {
             let msg = format!("{error:#}");
             scrawl_log(format!("Finishing the recording failed: {msg}"));

@@ -1,12 +1,15 @@
 //! How a screen capture's movie is recorded: compact for an Annotate
 //! capture, or full quality at a size, frame rate, and codec.
 
-/// How a screen capture's movie is recorded (macOS; elsewhere always compact).
+/// Movie output requested by the host. Platforms choose the modes they support.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MovieQuality {
     #[default]
     Compact,
     Full(MovieSize),
+    /// Display FPS followed by the independent silent copy FPS.
+    #[cfg(windows)]
+    AnnotatedDisplay(u32, u32),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

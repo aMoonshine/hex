@@ -239,6 +239,12 @@ fn plan_packages(captures: &Path, policy: &Policy, now: SystemTime) -> Vec<Actio
             let items: Vec<PathBuf> = crate::handoff::HEAVY_MEDIA
                 .iter()
                 .chain(&DERIVED_MEDIA)
+                .chain(&[
+                    "screen.mp4",
+                    "screen.partial.mp4",
+                    "system.partial.wav",
+                    "compact.partial.mp4",
+                ])
                 .chain(std::iter::once(&crate::recover::PARTIAL_AUDIO))
                 .map(|rel| dir.join(rel))
                 .filter(|p| p.exists())

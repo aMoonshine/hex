@@ -162,6 +162,9 @@ impl Feature {
             Self::GnomeMeetingCapsules => {
                 "On GNOME, float the recording offer and the small recording indicator over your call, through XWayland while XWayland is running"
             }
+            Self::AnnotateDisplayAudio => {
+                "Save an additional screen video with default output audio on Windows"
+            }
             Self::AnnotatePointerScreen => {
                 "On Wayland, a screen capture records the monitor the pointer is on, and each monitor keeps its own ScreenCast choice (Linux)"
             }

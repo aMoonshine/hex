@@ -1235,6 +1235,15 @@ pub(super) const SCENES: &[Scene] = &[
     ("linux-labs-recording", |ui| {
         recording_fixture(ui, platform::Capabilities::LINUX)
     }),
+    #[cfg(windows)]
+    ("windows-display-audio", |ui| {
+        *ui = fixture(DesktopShortcuts::Registered);
+        ui.platform = platform::PlatformState::preview(platform::Capabilities::WINDOWS);
+        ui.host = platform::PlatformHost::Fixture(Vec::new());
+        ui.settings.labs.annotate_display_audio = true;
+        ui.labs_open = true;
+        ui.lab_store.group = Some(crate::labs::Feature::AnnotateDisplayAudio.group());
+    }),
     ("windows-labs", |ui| {
         *ui = fixture(DesktopShortcuts::Registered);
         ui.platform = platform::PlatformState::preview(platform::Capabilities::WINDOWS);
